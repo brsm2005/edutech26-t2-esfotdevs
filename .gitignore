@@ -32,3 +32,7 @@ Thumbs.db
 **/.obsidian/workspace-mobile.json
 **/.obsidian/plugins/*/main.js
 **/.obsidian/plugins/obsidian-git/obsidian_askpass.sh
+
+# CLI de Supabase (cache local del link)
+.temp/
+src/integration/supabase/supabase/
