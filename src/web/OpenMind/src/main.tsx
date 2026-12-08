@@ -5,6 +5,7 @@ import '@fontsource-variable/space-grotesk'
 import './theme.css'
 import './index.css'
 import App from './App.tsx'
+import './presentation/pwa/installPrompt'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

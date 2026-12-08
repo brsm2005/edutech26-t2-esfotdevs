@@ -24,6 +24,7 @@ import BrainModel from '@presentation/components/BrainModel'
 import PillTabs from '@presentation/components/PillTabs'
 import PricingSection from '@presentation/components/PricingSection'
 import ThemeToggle from '@presentation/components/ThemeToggle'
+import InstallAppButton from '@presentation/components/InstallAppButton'
 import { themeColor } from '@presentation/theme/themeColor'
 import type { Theme } from '@domain/entities/Theme'
 
@@ -144,6 +145,7 @@ export default function HomePage({
               onSelect={selectTab}
               onKeyDown={handleTabKeyDown}
             />
+            <InstallAppButton />
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <button type="button" className="button button-secondary header-cta" onClick={() => selectTab('mis-memorias')}>Mis Memorias</button>
             <button type="button" className="button button-primary header-cta" onClick={() => selectTab('conectar')}>Conectar mi IA</button>
