@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import ForceGraph2D from 'react-force-graph-2d'
 import type { ForceGraphMethods as ForceGraph2DMethods, LinkObject as LinkObject2D, NodeObject as NodeObject2D } from 'react-force-graph-2d'
 import ForceGraph3D from 'react-force-graph-3d'
@@ -7,7 +8,6 @@ import * as THREE from 'three'
 import type { GraphEdge, GraphNode, KnowledgeGraphData } from '@domain/entities/KnowledgeGraph'
 import type { NoteType } from '@domain/entities/MemoryNote'
 import type { Theme } from '@domain/entities/Theme'
-import GlowCard from '@presentation/components/GlowCard'
 import { useTheme } from '@presentation/theme/ThemeContext'
 import { themeColor } from '@presentation/theme/themeColor'
 
@@ -16,23 +16,44 @@ type GraphDimension = '2d' | '3d'
 interface KnowledgeGraphProps {
   graph: KnowledgeGraphData
   highlightedNoteIds: ReadonlySet<number> | null
+  focusNonce?: number
+  onClearFocus?: () => void
+  isVisible?: boolean
+  leftAction?: ReactNode
+  breadcrumb?: ReactNode
   onSelectNote: (noteId: number) => void
   onSelectMateria: (materia: string) => void
 }
 
-const NODE_COLORS: Record<NoteType, string> = {
-  concepto: '#c4a8f3',
-  duda: '#f5b87a',
-  fecha: '#f28ba8',
-  ejercicio: '#7ee2b8',
-  resumen: '#89c4f4',
+const PALETTE: Record<Theme, { materia: string; notes: Record<NoteType, string>; dimmed: string }> = {
+  dark: {
+    materia: '#c084fc',
+    notes: {
+      concepto: '#ddd6fe',
+      duda: '#fdba74',
+      fecha: '#f9a8d4',
+      ejercicio: '#6ee7b7',
+      resumen: '#7dd3fc',
+    },
+    dimmed: '#3a3548',
+  },
+  light: {
+    materia: '#9f86f5',
+    notes: {
+      concepto: '#c4b5fd',
+      duda: '#f7c58e',
+      fecha: '#f4a9cc',
+      ejercicio: '#8cdbc1',
+      resumen: '#93c5fd',
+    },
+    dimmed: '#d8d3e6',
+  },
 }
 
-const MATERIA_COLOR = '#9b6ef3'
-
-function getNodeColor(node: GraphNode): string {
-  if (node.kind === 'materia') return MATERIA_COLOR
-  return node.noteType ? NODE_COLORS[node.noteType] : '#c4a8f3'
+function getNodeColor(node: GraphNode, theme: Theme): string {
+  const colors = PALETTE[theme]
+  if (node.kind === 'materia') return colors.materia
+  return node.noteType ? colors.notes[node.noteType] : colors.notes.concepto
 }
 
 function endpointId(endpoint: string | number | { id?: string | number } | undefined): string {
@@ -80,6 +101,11 @@ function createLabelSprite(text: string, isMateria: boolean, theme: Theme): THRE
 export default function KnowledgeGraph({
   graph,
   highlightedNoteIds,
+  focusNonce = 0,
+  onClearFocus,
+  isVisible = true,
+  leftAction,
+  breadcrumb,
   onSelectNote,
   onSelectMateria,
 }: KnowledgeGraphProps) {
@@ -108,6 +134,16 @@ export default function KnowledgeGraph({
     return () => observer.disconnect()
   }, [])
 
+  useEffect(() => {
+    const activeGraph = dimension === '2d' ? fg2dRef.current : fg3dRef.current
+    if (!activeGraph) return
+    if (isVisible) {
+      activeGraph.resumeAnimation()
+    } else {
+      activeGraph.pauseAnimation()
+    }
+  }, [isVisible, dimension])
+
   const adjacency = useMemo(() => {
     const map = new Map<string, Set<string>>()
     for (const edge of graph.edges) {
@@ -127,16 +163,74 @@ export default function KnowledgeGraph({
     [graph.edges, graph.nodes],
   )
 
+  const highlightedMaterias = useMemo(() => {
+    if (!highlightedNoteIds) return null
+    const set = new Set<string>()
+    for (const node of graph.nodes) {
+      if (node.kind === 'nota' && node.noteId !== undefined && highlightedNoteIds.has(node.noteId)) {
+        set.add(node.materia)
+      }
+    }
+    return set
+  }, [graph.nodes, highlightedNoteIds])
+
   const activeNeighbors = hoveredId ? adjacency.get(hoveredId) : null
 
   function isNodeEmphasized(node: GraphNode): boolean {
     if (highlightedNoteIds) {
       if (node.kind === 'nota') return node.noteId !== undefined && highlightedNoteIds.has(node.noteId)
-      return true
+      return Boolean(highlightedMaterias?.has(node.materia))
     }
     if (!hoveredId) return true
     return node.id === hoveredId || Boolean(activeNeighbors?.has(node.id))
   }
+
+  useEffect(() => {
+    if (!focusNonce || !highlightedNoteIds || highlightedNoteIds.size === 0 || !isVisible) return
+
+    const targets = graphData.nodes.filter(
+      (node) => node.kind === 'nota' && node.noteId !== undefined && highlightedNoteIds.has(node.noteId),
+    )
+    if (targets.length === 0) return
+
+    const targetIds = new Set(targets.map((n) => n.id))
+    for (const node of graphData.nodes) {
+      if (node.kind === 'materia' && highlightedMaterias?.has(node.materia)) {
+        targetIds.add(node.id)
+      }
+    }
+
+    if (dimension === '3d') {
+      const fg = fg3dRef.current
+      if (!fg) return
+      if (targets.length === 1) {
+        const node = targets[0] as GraphNode & { x?: number; y?: number; z?: number }
+        const x = node.x ?? 0
+        const y = node.y ?? 0
+        const z = node.z ?? 0
+        const dist = Math.hypot(x, y, z)
+        const distance = 115
+        const ratio = dist > 1 ? 1 + distance / dist : 1
+        fg.cameraPosition(
+          dist > 1 ? { x: x * ratio, y: y * ratio, z: z * ratio } : { x: 0, y: 0, z: distance },
+          { x, y, z },
+          850,
+        )
+      } else {
+        fg.zoomToFit(850, 72, (node) => targetIds.has(node.id))
+      }
+    } else {
+      const fg = fg2dRef.current
+      if (!fg) return
+      if (targets.length === 1) {
+        const node = targets[0] as GraphNode & { x?: number; y?: number }
+        fg.centerAt(node.x ?? 0, node.y ?? 0, 750)
+        fg.zoom(2.6, 750)
+      } else {
+        fg.zoomToFit(750, 72, (node) => targetIds.has(node.id))
+      }
+    }
+  }, [focusNonce, highlightedNoteIds, highlightedMaterias, graphData.nodes, dimension, isVisible])
 
   function handleNodeClick(node: GraphNode) {
     if (node.kind === 'nota' && node.noteId !== undefined) {
@@ -165,6 +259,7 @@ export default function KnowledgeGraph({
   }
 
   function handleCenter() {
+    onClearFocus?.()
     if (dimension === '2d') {
       fg2dRef.current?.zoomToFit(400, 48)
     } else {
@@ -178,17 +273,14 @@ export default function KnowledgeGraph({
   )
 
   return (
-    <GlowCard className="memory-graph-card" bodyClassName="memory-graph-body">
+    <div className="memory-graph-card memory-graph-body">
       <div className="memory-graph-topbar">
-        <div className="memory-graph-legend" aria-label="Leyenda del grafo">
-          <span><i style={{ background: c(MATERIA_COLOR) }} /> Materia</span>
-          <span><i style={{ background: c(NODE_COLORS.concepto) }} /> Concepto</span>
-          <span><i style={{ background: c(NODE_COLORS.duda) }} /> Duda</span>
-          <span><i style={{ background: c(NODE_COLORS.fecha) }} /> Fecha</span>
-          <span><i style={{ background: c(NODE_COLORS.ejercicio) }} /> Ejercicio</span>
-          <span><i style={{ background: c(NODE_COLORS.resumen) }} /> Resumen</span>
-        </div>
-
+        {(leftAction || breadcrumb) && (
+          <div className="memory-graph-topbar-left">
+            {leftAction}
+            {breadcrumb && <div className="memory-graph-breadcrumb">{breadcrumb}</div>}
+          </div>
+        )}
         <div className="memory-graph-controls">
           <div className="memory-dim-toggle" role="group" aria-label="Modo del grafo">
             <button
@@ -230,7 +322,7 @@ export default function KnowledgeGraph({
               const x = node.x ?? 0
               const y = node.y ?? 0
               const radius = node.kind === 'materia' ? 9 + Math.min(node.degree, 5) : 5 + Math.min(node.degree, 4) * 0.7
-              const color = c(getNodeColor(node))
+              const color = getNodeColor(node, theme)
               const emphasized = isNodeEmphasized(node)
               const isHovered = hoveredId === node.id
 
@@ -240,7 +332,7 @@ export default function KnowledgeGraph({
               if (isHovered || node.kind === 'materia') {
                 ctx.beginPath()
                 ctx.arc(x, y, radius + 4, 0, Math.PI * 2)
-                ctx.fillStyle = `${color}33`
+                ctx.fillStyle = `${color}22`
                 ctx.fill()
               }
 
@@ -268,9 +360,9 @@ export default function KnowledgeGraph({
               const s = endpointId(link.source)
               const t = endpointId(link.target)
               const touches = hoveredId !== null && (s === hoveredId || t === hoveredId)
-              if (touches) return c('#c4a8f3cc')
-              if (hoveredId !== null) return c('#ffffff10')
-              return link.kind === 'concepto' ? c('#c4a8f344') : c('#ffffff26')
+              if (touches) return c('#d9cef5bb')
+              if (hoveredId !== null) return c('#ffffff0d')
+              return link.kind === 'concepto' ? c('#b9a6e838') : c('#ffffff1f')
             }}
             linkWidth={(link) => {
               const s = endpointId(link.source)
@@ -283,9 +375,10 @@ export default function KnowledgeGraph({
               return hoveredId !== null && (s === hoveredId || t === hoveredId) ? 2 : 0
             }}
             linkDirectionalParticleWidth={2.5}
-            linkDirectionalParticleColor={() => c('#d8c2ff')}
+            linkDirectionalParticleColor={() => c('#e4daf9')}
             onNodeClick={(node) => handleNodeClick(node)}
             onNodeHover={(node) => setHoveredId(node ? node.id : null)}
+            onBackgroundClick={() => { if (highlightedNoteIds) onClearFocus?.() }}
             cooldownTicks={100}
           />
         ) : (
@@ -298,10 +391,9 @@ export default function KnowledgeGraph({
             showNavInfo={false}
             nodeLabel={(node) => `${node.label} · ${node.materia}`}
             nodeVal={(node) => (node.kind === 'materia' ? 10 + node.degree * 1.5 : 3.5 + node.degree * 0.7)}
-            nodeOpacity={0.92}
+            nodeOpacity={0.95}
             nodeColor={(node) => {
-              const base = c(getNodeColor(node))
-              return isNodeEmphasized(node) ? base : c('#3a3548')
+              return isNodeEmphasized(node) ? getNodeColor(node, theme) : PALETTE[theme].dimmed
             }}
             nodeThreeObjectExtend={true}
             nodeThreeObject={render3DNodeLabel}
@@ -309,10 +401,10 @@ export default function KnowledgeGraph({
               const s = endpointId(link.source)
               const t = endpointId(link.target)
               const touches = hoveredId !== null && (s === hoveredId || t === hoveredId)
-              if (touches) return c('#d4bdfb')
-              return link.kind === 'concepto' ? c('#a984f2') : c('#6c6582')
+              if (touches) return c('#dfd4f8')
+              return link.kind === 'concepto' ? c('#9b8cc4') : c('#5e5773')
             }}
-            linkOpacity={0.42}
+            linkOpacity={0.3}
             linkWidth={(link) => {
               const s = endpointId(link.source)
               const t = endpointId(link.target)
@@ -321,12 +413,13 @@ export default function KnowledgeGraph({
             linkDirectionalParticles={(link) => (link.kind === 'concepto' ? 1 : 0)}
             linkDirectionalParticleWidth={1.6}
             linkDirectionalParticleSpeed={0.004}
-            linkDirectionalParticleColor={() => c('#c4a8f3')}
+            linkDirectionalParticleColor={() => c('#d9cef5')}
             onNodeClick={(node) => handleNodeClick(node)}
             onNodeHover={(node) => setHoveredId(node ? node.id : null)}
+            onBackgroundClick={() => { if (highlightedNoteIds) onClearFocus?.() }}
           />
         )}
       </div>
-    </GlowCard>
+    </div>
   )
 }
