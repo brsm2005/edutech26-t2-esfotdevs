@@ -57,8 +57,10 @@ async function tabla<T>(ruta: string, init: RequestInit = {}): Promise<T> {
       ...(init.headers ?? {}),
     },
   });
-  if (!res.ok) throw new Error(`${ruta}: ${res.status} ${await res.text()}`);
-  return await res.json();
+  const texto = await res.text();
+  if (!res.ok) throw new Error(`${ruta}: ${res.status} ${texto}`);
+  // Con Prefer: return=minimal la respuesta viene vacia.
+  return (texto ? JSON.parse(texto) : null) as T;
 }
 
 async function emailDeSesion(auth: string | null): Promise<string | null> {
