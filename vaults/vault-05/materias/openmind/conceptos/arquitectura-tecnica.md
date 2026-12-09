@@ -1,9 +1,14 @@
 ---
 materia: OpenMind
-tipo: por-estudiar
+tipo: concepto
+fuente: archivo
+fecha: 2026-12-09
 ---
 # Arquitectura técnica
 
-*Aún no estudiado.* Aparece en: [[solucion|Solución]]
+Stack: React + TypeScript en la interfaz; Supabase/PostgreSQL para persistencia; pgvector para búsquedas semánticas; MCP para interoperabilidad; n8n para automatizaciones.
 
+## Conceptos relacionados
+- [[solucion|Solución]]
+- [[pgvector|pgvector]]
 - [[silabo-openmind|OpenMind]]
