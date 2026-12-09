@@ -1,12 +1,13 @@
 // Cerebro del asistente con avatar: responde solo con lo que hay en las memorias del estudiante.
 // POST { mensaje, conversacion_id? } con Authorization: Bearer <token de sesion de Supabase>
 // → { conversacion_id, respuesta, respuesta_voz, notas_usadas }
-// Desplegar con: supabase functions deploy asistente --no-verify-jwt   (valida el token por su cuenta)
+// Desplegar con: supabase functions deploy asistente --no-verify-jwt --use-api   (valida el token por su cuenta)
+// Secret necesario: GEMINI_API_KEY. Opcional: N8N_MCP_URL, GEMINI_MODEL.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY")!;
+const GEMINI_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 // flash-lite responde en ~1 s; gemini-3.5-flash tardo ~50 s en pruebas, muy lento para voz.
 const MODELO = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
 const MODELO_EMBEDDING = "gemini-embedding-001";
@@ -140,7 +141,10 @@ async function embedding(texto: string): Promise<number[]> {
 
 // Con N8N_MCP_URL (proyecto original) la busqueda usa el caso buscar_memoria de n8n, que embebe con el
 // mismo modelo que las notas guardadas (OpenAI). Sin ella (fork), embebe con Gemini y consulta pgvector.
-const N8N_URL = Deno.env.get("N8N_MCP_URL");
+// En el proyecto original se usa por defecto el mismo n8n que la funcion mcp, para no buscar nunca con
+// embeddings de otro modelo aunque falte la variable.
+const N8N_URL = Deno.env.get("N8N_MCP_URL") ??
+  (SUPABASE_URL.includes("sxiooanldoifxvdjddsy") ? "https://drosherjc.app.n8n.cloud/webhook/openmind-mcp" : undefined);
 
 type ResultadoN8n = { contenido: string; materia?: string; tipo?: string; conceptos?: unknown; fuente?: string; similitud?: number };
 
@@ -247,6 +251,7 @@ async function responder(materias: string[], notas: NotaEncontrada[], previos: M
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (req.method !== "POST") return json({ error: "Usa POST." }, 405);
+  if (!GEMINI_KEY) return json({ error: "Falta configurar GEMINI_API_KEY en los secrets de la funcion." }, 503);
 
   try {
     const auth = req.headers.get("Authorization");
