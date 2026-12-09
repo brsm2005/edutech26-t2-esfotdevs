@@ -242,9 +242,11 @@ async function responder(materias: string[], notas: NotaEncontrada[], previos: M
   if (!res.ok) throw new Error(`modelo: ${res.status} ${await res.text()}`);
   const texto = (await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   const salida = JSON.parse(texto) as Salida;
+  // El modelo a veces cita las notas como [3]; eso es interno y no se muestra.
+  const sinCitas = (t: unknown) => String(t ?? "").replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, "").trim();
   return {
-    respuesta: String(salida.respuesta ?? ""),
-    respuesta_voz: String(salida.respuesta_voz ?? salida.respuesta ?? ""),
+    respuesta: sinCitas(salida.respuesta),
+    respuesta_voz: sinCitas(salida.respuesta_voz ?? salida.respuesta),
     notas_usadas: Array.isArray(salida.notas_usadas) ? salida.notas_usadas : [],
   };
 }
