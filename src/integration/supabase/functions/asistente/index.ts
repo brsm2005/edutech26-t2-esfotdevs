@@ -70,16 +70,14 @@ async function emailDeSesion(auth: string | null): Promise<string | null> {
   return (await res.json())?.email ?? null;
 }
 
-// Descuenta tiempo de las horas del estudiante; si el RPC falla no se le bloquea.
-async function sinHoras(auth: string): Promise<boolean> {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consumir_uso_mcp`, {
-    method: "POST",
-    headers: { apikey: ANON_KEY, Authorization: auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_herramienta: "asistente" }),
-  }).catch(() => null);
-  if (!res?.ok) return false;
-  const saldo = await res.json().catch(() => null);
-  return saldo?.permitido === false && saldo?.motivo === "sin_horas";
+// Plan gratis: mensajes al asistente limitados por dia. Plus y Pro: ilimitado (mensajesDia = null).
+type EstadoPlan = { plan: string; mensajesHoy: number; mensajesDia: number | null; renuevaEn: string };
+
+async function limiteDeMensajes(estudiante: string): Promise<string | null> {
+  const estado = await rpc<EstadoPlan>("estado_plan", { p_estudiante: estudiante }).catch(() => null);
+  if (!estado || estado.mensajesDia === null || estado.mensajesHoy < estado.mensajesDia) return null;
+  return `Usaste tus ${estado.mensajesDia} mensajes gratis de hoy con el asistente. Se renuevan a medianoche (hora de Ecuador), ` +
+    "o puedes pasarte a Plus o Pro para conversar sin limite.";
 }
 
 type Conversacion = { id: string; estudiante: string };
@@ -268,12 +266,11 @@ Deno.serve(async (req) => {
     if (!mensaje) return json({ error: "Falta el mensaje." }, 400);
     if (mensaje.length > MAX_MENSAJE) return json({ error: `El mensaje pasa de ${MAX_MENSAJE} caracteres.` }, 400);
 
-    if (await sinHoras(auth!)) {
-      return json({ error: "Se acabaron tus horas de hoy. Se renuevan a medianoche (hora de Ecuador).", sin_horas: true }, 429);
-    }
-
     const estudiante = await rpc<string | null>("estudiante_de_email", { p_email: email });
     if (!estudiante) return json({ error: "Tu cuenta no esta activa." }, 403);
+
+    const limite = await limiteDeMensajes(estudiante);
+    if (limite) return json({ error: limite, limite_mensajes: true }, 429);
 
     const conversacionId = await abrirConversacion(estudiante, cuerpo?.conversacion_id, mensaje);
     const [notas, previos, temas] = await Promise.all([
