@@ -81,7 +81,8 @@ OpenMind es un **servidor MCP**: cualquier IA compatible con MCP (ChatGPT, Gemin
   | Pro | $5 al mes | 10 GB | Sin límite |
 
   Al llenarse la memoria, `guardar_nota` e `ingerir_archivo` responden que está llena y la IA se lo dice al estudiante; buscar y listar siguen funcionando y la memoria nunca se pierde. La suscripción es mensual con Stripe. **Precios** y **Mis memorias** muestran el plan y cuánto espacio queda (hallazgo 6: la mayoría no puede pagar una IA).
-- **Asistente propio (en construcción):** un chat que responde **solo con las memorias del estudiante** (si algo no está en sus notas, lo dice), cita las notas que usó y guarda el historial de cada conversación. El cerebro ya está publicado como la Edge Function `asistente` (Gemini); la interfaz en la web, con voz y avatar, está en desarrollo.
+- **Asistente con voz:** en **Mis memorias**, un búho 3D conversa con el estudiante y responde **solo con sus memorias** (si algo no está en sus notas, lo dice), citando las notas que usó. Se le puede escribir o hablar por micrófono, y responde en voz alta.
+- **Agregar notas desde la web:** en **Mis memorias** el estudiante puede escribir una nota o adjuntar un archivo `.md` o `.txt`; se guarda con `guardar_nota`, igual que desde una IA.
 - **App instalable (PWA):** la web se instala en el celular o la computadora desde el botón **Instalar**, sin pasar por una tienda de apps.
 - **Reglas de calidad en el servidor:** la materia se valida contra las del estudiante (si la IA manda el tema en vez de la asignatura, se le responde con las materias válidas para que corrija), máximo 4 conceptos por nota y una nota con el mismo título reemplaza a la anterior en vez de duplicarse.
 
@@ -108,7 +109,10 @@ flowchart TB
         WEB[Web · PWA · Mis memorias y Precios] -->|mi_memoria · mi_plan| SB
         WEB -->|suscripción Plus o Pro| ST[api/create-checkout-session<br/>Vercel + Stripe]
         ST -->|activar_suscripcion| SB
-        CHAT[Asistente · en construcción] -->|pregunta| AS[Edge Function asistente<br/>Gemini]
+        CHAT[Asistente · búho 3D con voz] -->|pregunta| AF[api/assistant<br/>Groq, motor rápido]
+        CHAT -->|si el motor rápido falla| AS[Edge Function asistente<br/>Gemini]
+        AF -->|mi_memoria| SB
+        CHAT -->|voz| VZ[api/stt · api/tts<br/>Whisper en Groq · voz en Colab]
         AS -->|buscar_memoria| WH
         AS -->|conversaciones · estado_plan| SB
         EF -->|mi_plan · consumir_uso_mcp| SB
@@ -174,12 +178,12 @@ src/
 │   ├── vault/             vault de ejemplo (POO)
 │   └── info.md            notas de integración
 └── web/OpenMind/          web en React + Vite, también con Clean Architecture
-    ├── api/               endpoint serverless de Stripe: crea la suscripción y activa el plan
+    ├── api/               endpoints serverless: Stripe (crea la suscripción y activa el plan), assistant (motor rápido del asistente), stt y tts (voz)
     ├── src/domain/        entidades (MemoryNote, StudentMemory, KnowledgeGraph…) y contratos de repositorios
     ├── src/application/   casos de uso (GetStudentMemory, StudentSession, GetPlanStatus, StartPlanCheckout…)
     ├── src/infrastructure/  repositorios de Supabase (sesión, mi_memoria, mi_plan), pasarela de Stripe, datos estáticos
     ├── src/presentation/  páginas y componentes: guía de conexión, Mis memorias, grafo 2D/3D, Precios, botón Instalar
-    ├── public/            manifest.webmanifest, sw.js e íconos de la PWA
+    ├── public/            manifest.webmanifest, sw.js e íconos de la PWA; models/ con el búho 3D
     └── public/oauth/consent/  página de inicio de sesión y consentimiento OAuth
 vaults/vault-01..10/       un vault de Obsidian por estudiante, donde n8n escribe las notas
 ```
@@ -191,7 +195,8 @@ vaults/vault-01..10/       un vault de Obsidian por estudiante, donde n8n escrib
 | Automatización | n8n Cloud (MCP Server Trigger, Webhook, Execute Workflow, Basic LLM Chain) |
 | Base de datos y búsqueda | Supabase: PostgreSQL + pgvector, Storage |
 | Identidad | Supabase Auth como servidor OAuth 2.1 + Edge Function; correos por SMTP de Brevo |
-| Modelos | Embeddings `text-embedding-3-small`; `gpt-5-mini` con Gemini de respaldo (Gateway credits de n8n); el asistente usa `gemini-3.5-flash-lite` |
+| Modelos | Embeddings `text-embedding-3-small`; `gpt-5-mini` con Gemini de respaldo (Gateway credits de n8n); asistente: `openai/gpt-oss-120b` en Groq, con la Edge Function y `gemini-3.5-flash-lite` de respaldo |
+| Voz del asistente | Transcripción con `whisper-large-v3-turbo` en Groq; voz clonada servida desde Google Colab |
 | Notas y grafo | Repositorio GitHub (Markdown) + Obsidian con Obsidian Git |
 | Web | React + Vite en Vercel, que además publica el MCP en `/mcp` y sus metadatos OAuth en la raíz |
 | Pagos | Stripe Checkout en modo suscripción mensual, desde un endpoint serverless de Vercel |
@@ -222,6 +227,7 @@ vaults/vault-01..10/       un vault de Obsidian por estudiante, donde n8n escrib
    - Publicar los workflows.
 5. **Web:** `cd src/web/OpenMind && npm install && npm run dev`. Opcional: `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`. Para producción, desplegar en Vercel (framework Vite).
    - *Pagos:* en Vercel, `VITE_STRIPE_PUBLISHABLE_KEY`, `VITE_STRIPE_CHECKOUT_URL` (`/api/create-checkout-session`) y `VITE_STRIPE_CURRENCY`; y solo en el servidor `STRIPE_SECRET_KEY` y `SUPABASE_SERVICE_ROLE_KEY` (para activar el plan). Ver `.env.example`.
+   - *Asistente y voz:* solo en el servidor, `GROQ_API_KEY` (motor rápido y transcripción) y `TTS_API_URL` (servidor de voz en Colab). Sin `GROQ_API_KEY`, el asistente usa la Edge Function.
 6. **Obsidian:** clonar el repo, abrir `vaults/vault-XX` como vault e instalar el plugin Obsidian Git, que baja las notas nuevas cada minuto.
 
 ## 7. Datos y privacidad
@@ -230,6 +236,7 @@ vaults/vault-01..10/       un vault de Obsidian por estudiante, donde n8n escrib
 - La memoria de cada estudiante está separada por su código. Las tablas tienen RLS sin políticas públicas; n8n entra con la clave de servicio y la web solo lee mediante `mi_memoria()`, que toma el correo del token de sesión, nunca de un parámetro.
 - Las IAs reciben tokens OAuth que guardan y renuevan por su cuenta; ningún token queda a la vista del estudiante.
 - Para las métricas de uso solo se guarda el correo y la herramienta usada (`uso_mcp`), nunca el contenido. El espacio usado se calcula sumando el tamaño de las notas y archivos, sin leerlos.
+- La voz del estudiante se envía a Groq solo para transcribirla; OpenMind no guarda el audio.
 - El historial del asistente (`conversaciones`, `mensajes`) solo lo ve su dueño (RLS por el correo del token).
 - Pagos: los datos de la tarjeta los maneja Stripe. El servidor toma el correo del token de sesión y fija el precio de cada plan él mismo; nunca confía en lo que manda el navegador.
 - **Atención:** en esta demo los vaults viven en un repositorio público, así que las notas son visibles en GitHub. En una implementación real, cada vault iría en un repositorio privado.
@@ -243,14 +250,14 @@ vaults/vault-01..10/       un vault de Obsidian por estudiante, donde n8n escrib
 - Hay 10 vaults; desde la cuenta 11 las notas se guardan en Supabase y se ven en la web, pero no en Obsidian.
 - Los conectores personalizados dependen del plan de cada IA (en ChatGPT, modo desarrollador).
 - El plan se activa cuando Stripe devuelve al estudiante a la web; si cierra la pestaña antes de volver, el cobro queda en Stripe pero el plan no se activa solo. Tampoco se registran aún las renovaciones ni las cancelaciones (falta el webhook).
-- El asistente aún no tiene interfaz en la web: su chat, la voz y el avatar están en desarrollo.
+- La voz del asistente depende de un servidor en Google Colab: si está apagado, el asistente sigue respondiendo por texto.
 
 **Próximos pasos:**
 - Formulario para que el docente suba el sílabo y las diapositivas originales.
 - Adaptador para OneDrive institucional (hallazgo 2).
 - Vaults privados por estudiante.
 - Webhook de Stripe (`invoice.paid`, `customer.subscription.deleted`) para activar, renovar y cancelar planes aunque el estudiante no vuelva a la web.
-- Subir archivos directamente desde la web (Mis memorias), sin depender de que la IA los envíe.
+- Subir PDF e imágenes directamente desde la web (hoy se aceptan notas escritas y archivos `.md` o `.txt`).
 
 ## 9. Equipo
 
