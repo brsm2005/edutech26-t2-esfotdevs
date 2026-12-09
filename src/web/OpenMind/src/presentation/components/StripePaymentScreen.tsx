@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import type { StartUsageCheckoutUseCase } from '@application/use-cases/StartUsageCheckoutUseCase'
+import type { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
 import type { PaymentConfigStatus, PaymentSessionResult } from '@domain/entities/Payment'
-import type { UsageQuote } from '@domain/entities/UsagePlan'
-import { USAGE_PLAN } from '@domain/entities/UsagePlan'
+import type { PaidPlanId, StoragePlan } from '@domain/entities/StoragePlan'
+import { PLAN_CURRENCY, planById } from '@domain/entities/StoragePlan'
 import GlowCard from '@presentation/components/GlowCard'
 
 interface StripePaymentScreenProps {
-  quote: UsageQuote | null
+  plan: StoragePlan | null
   configStatus: PaymentConfigStatus
   result: PaymentSessionResult | null
   verifying: boolean
-  startUsageCheckoutUseCase: StartUsageCheckoutUseCase
+  startPlanCheckoutUseCase: StartPlanCheckoutUseCase
   onBack: () => void
   onPaymentError: (result: PaymentSessionResult) => void
   onRetry: () => void
@@ -21,41 +21,38 @@ function formatMoney(amountUsd: number, currency: string): string {
   try {
     return new Intl.NumberFormat('es-EC', { style: 'currency', currency }).format(amountUsd)
   } catch {
-    return new Intl.NumberFormat('es-EC', { style: 'currency', currency: USAGE_PLAN.currency }).format(amountUsd)
+    return new Intl.NumberFormat('es-EC', { style: 'currency', currency: PLAN_CURRENCY }).format(amountUsd)
   }
 }
 
-const horasTexto = (horas: number) => `${horas} ${horas === 1 ? 'hora' : 'horas'}`
-
 export default function StripePaymentScreen({
-  quote,
+  plan,
   configStatus,
   result,
   verifying,
-  startUsageCheckoutUseCase,
+  startPlanCheckoutUseCase,
   onBack,
   onPaymentError,
   onRetry,
   onGoToMemories,
 }: StripePaymentScreenProps) {
   const [submitting, setSubmitting] = useState(false)
-  const currency = configStatus.currency || USAGE_PLAN.currency
+  const currency = configStatus.currency || PLAN_CURRENCY
 
   async function handlePayWithStripe() {
-    if (!quote || submitting) return
+    if (!plan || plan.id === 'gratis' || submitting) return
     setSubmitting(true)
     try {
-      await startUsageCheckoutUseCase.execute(quote)
+      await startPlanCheckoutUseCase.execute(plan.id as PaidPlanId)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'No pudimos iniciar el pago con Stripe.'
       onPaymentError({
         status: 'error',
         title: 'No pudimos iniciar el pago',
         message,
-        amountCents: quote.totalCents,
+        amountCents: plan.monthlyPriceUsd * 100,
         currency,
-        paidHours: quote.paidHours,
-        totalHours: quote.hours,
+        plan: plan.id as PaidPlanId,
       })
       setSubmitting(false)
     }
@@ -111,24 +108,18 @@ export default function StripePaymentScreen({
               <h2>{result.title}</h2>
               <p className="payment-message">{result.message}</p>
 
-              {(formattedAmount || result.totalHours || result.sessionId) && (
+              {(formattedAmount || result.plan || result.sessionId) && (
                 <dl className="pricing-breakdown payment-receipt">
                   {formattedAmount && (
                     <div>
-                      <dt>{isSuccess ? 'Monto pagado' : 'Monto seleccionado'}</dt>
+                      <dt>{isSuccess ? 'Pagado este mes' : 'Monto mensual'}</dt>
                       <dd>{formattedAmount} ({resultCurrency})</dd>
                     </div>
                   )}
-                  {typeof result.totalHours === 'number' && result.totalHours > 0 && (
+                  {result.plan && (
                     <div>
-                      <dt>Horas del paquete</dt>
-                      <dd>{horasTexto(result.totalHours)}</dd>
-                    </div>
-                  )}
-                  {typeof result.paidHours === 'number' && result.paidHours > 0 && (
-                    <div>
-                      <dt>Horas facturadas</dt>
-                      <dd>{horasTexto(result.paidHours)}</dd>
+                      <dt>Plan</dt>
+                      <dd>{planById(result.plan).name} · {planById(result.plan).storageLabel}</dd>
                     </div>
                   )}
                   <div>
@@ -173,7 +164,7 @@ export default function StripePaymentScreen({
                       Intentar nuevamente <span aria-hidden="true">→</span>
                     </button>
                     <button type="button" className="button button-secondary" onClick={onBack}>
-                      Cambiar horas
+                      Ver planes
                     </button>
                   </>
                 )}
@@ -185,7 +176,7 @@ export default function StripePaymentScreen({
     )
   }
 
-  if (!quote) return null
+  if (!plan || plan.id === 'gratis') return null
 
   const modeLabel = configStatus.mode === 'test'
     ? 'Stripe · Modo pruebas'
@@ -200,7 +191,7 @@ export default function StripePaymentScreen({
           <div className="payment-checkout-view">
             <div className="payment-topbar">
               <button type="button" className="text-link payment-back" onClick={onBack} disabled={submitting}>
-                <span aria-hidden="true">←</span> Cambiar horas
+                <span aria-hidden="true">←</span> Ver planes
               </button>
               <span className={`payment-badge ${configStatus.configured ? '' : 'payment-badge-error'}`}>
                 {modeLabel}
@@ -210,27 +201,31 @@ export default function StripePaymentScreen({
             <div className="payment-header">
               <h2>Pasarela de pago <span>Stripe.</span></h2>
               <p>
-                Recibimos el valor seleccionado desde tu cotización. Al continuar, abrirás la página oficial
-                de Stripe Checkout para completar el pago.
+                Vas a suscribirte al plan {plan.name}. Al continuar, abrirás la página oficial de Stripe Checkout
+                para completar el pago. Se renueva cada mes y puedes cancelarlo cuando quieras.
               </p>
             </div>
 
             <div className="payment-amount-box">
-              <span className="pricing-label">Total a pagar</span>
-              <strong className="payment-amount-value">{formatMoney(quote.totalUsd, currency)}</strong>
+              <span className="pricing-label">Total mensual</span>
+              <strong className="payment-amount-value">{formatMoney(plan.monthlyPriceUsd, currency)}</strong>
               <span className="payment-amount-meta">
-                {horasTexto(quote.hours)} extra · no vencen · Moneda {currency}
+                Plan {plan.name} · {plan.storageLabel} · Moneda {currency}
               </span>
             </div>
 
             <dl className="pricing-breakdown">
               <div>
-                <dt>{horasTexto(quote.paidHours)} × {formatMoney(quote.pricePerHourUsd, currency)}</dt>
-                <dd>{formatMoney(quote.totalUsd, currency)}</dd>
+                <dt>Memoria</dt>
+                <dd>{plan.storageLabel}</dd>
+              </div>
+              <div>
+                <dt>Asistente con avatar</dt>
+                <dd>{plan.dailyChatMessages === null ? 'Sin límite' : `${plan.dailyChatMessages} mensajes al día`}</dd>
               </div>
               <div className="pricing-total">
-                <dt>Total ({currency})</dt>
-                <dd>{formatMoney(quote.totalUsd, currency)}</dd>
+                <dt>Total al mes ({currency})</dt>
+                <dd>{formatMoney(plan.monthlyPriceUsd, currency)}</dd>
               </div>
             </dl>
 
@@ -249,7 +244,7 @@ export default function StripePaymentScreen({
             >
               {submitting
                 ? 'Conectando con Stripe…'
-                : `Ir a pagar ${formatMoney(quote.totalUsd, currency)} en Stripe`}
+                : `Suscribirme por ${formatMoney(plan.monthlyPriceUsd, currency)}/mes en Stripe`}
             </button>
 
             <p className="payment-footnote">

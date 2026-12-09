@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import type { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
+import type { AssistantChatUseCase } from '@application/use-cases/AssistantChatUseCase'
 import type { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
-import type { CalculateUsagePriceUseCase } from '@application/use-cases/CalculateUsagePriceUseCase'
+import type { BuildMemoryHierarchyUseCase } from '@application/use-cases/BuildMemoryHierarchyUseCase'
 import type { GetPaymentGatewayStatusUseCase } from '@application/use-cases/GetPaymentGatewayStatusUseCase'
 import type { ResolvePaymentReturnUseCase } from '@application/use-cases/ResolvePaymentReturnUseCase'
-import type { StartUsageCheckoutUseCase } from '@application/use-cases/StartUsageCheckoutUseCase'
-import type { GetUsageBalanceUseCase } from '@application/use-cases/GetUsageBalanceUseCase'
+import type { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
+import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import type { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
+import type { SaveMemoryNoteUseCase } from '@application/use-cases/SaveMemoryNoteUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
+import type { SynthesizeSpeechUseCase } from '@application/use-cases/SynthesizeSpeechUseCase'
+import type { TranscribeSpeechUseCase } from '@application/use-cases/TranscribeSpeechUseCase'
 import type { ConnectClient } from '@domain/entities/ConnectClient'
 import type { IntegrationGuide } from '@domain/entities/IntegrationGuide'
 import type { ProjectInfo } from '@domain/entities/ProjectInfo'
+import AccountMenu from '@presentation/components/AccountMenu'
 import AudienceLoop from '@presentation/components/AudienceLoop'
 import ConnectSection from '@presentation/components/ConnectSection'
 import CopyField from '@presentation/components/CopyField'
@@ -24,6 +28,7 @@ import BrainModel from '@presentation/components/BrainModel'
 import PillTabs from '@presentation/components/PillTabs'
 import PricingSection from '@presentation/components/PricingSection'
 import ThemeToggle from '@presentation/components/ThemeToggle'
+import InstallAppButton from '@presentation/components/InstallAppButton'
 import { themeColor } from '@presentation/theme/themeColor'
 import type { Theme } from '@domain/entities/Theme'
 
@@ -34,14 +39,17 @@ interface HomePageProps {
   guides: readonly IntegrationGuide[]
   clients: readonly ConnectClient[]
   getStudentMemoryUseCase: GetStudentMemoryUseCase
+  saveMemoryNoteUseCase: SaveMemoryNoteUseCase
   studentSessionUseCase: StudentSessionUseCase
   buildKnowledgeGraphUseCase: BuildKnowledgeGraphUseCase
-  buildContentTreeUseCase: BuildContentTreeUseCase
-  calculateUsagePriceUseCase: CalculateUsagePriceUseCase
-  startUsageCheckoutUseCase: StartUsageCheckoutUseCase
+  buildMemoryHierarchyUseCase: BuildMemoryHierarchyUseCase
+  startPlanCheckoutUseCase: StartPlanCheckoutUseCase
   getPaymentGatewayStatusUseCase: GetPaymentGatewayStatusUseCase
   resolvePaymentReturnUseCase: ResolvePaymentReturnUseCase
-  getUsageBalanceUseCase: GetUsageBalanceUseCase
+  getPlanStatusUseCase: GetPlanStatusUseCase
+  assistantChatUseCase: AssistantChatUseCase
+  synthesizeSpeechUseCase: SynthesizeSpeechUseCase
+  transcribeSpeechUseCase: TranscribeSpeechUseCase
 }
 
 const navTabs = [
@@ -77,14 +85,17 @@ export default function HomePage({
   guides,
   clients,
   getStudentMemoryUseCase,
+  saveMemoryNoteUseCase,
   studentSessionUseCase,
   buildKnowledgeGraphUseCase,
-  buildContentTreeUseCase,
-  calculateUsagePriceUseCase,
-  startUsageCheckoutUseCase,
+  buildMemoryHierarchyUseCase,
+  startPlanCheckoutUseCase,
   getPaymentGatewayStatusUseCase,
   resolvePaymentReturnUseCase,
-  getUsageBalanceUseCase,
+  getPlanStatusUseCase,
+  assistantChatUseCase,
+  synthesizeSpeechUseCase,
+  transcribeSpeechUseCase,
 }: HomePageProps) {
   const [activeTab, setActiveTab] = useState<TabId>(() => tabFromHash(resolvePaymentReturnUseCase.hasPendingReturn()))
 
@@ -144,9 +155,11 @@ export default function HomePage({
               onSelect={selectTab}
               onKeyDown={handleTabKeyDown}
             />
+            <InstallAppButton />
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <button type="button" className="button button-secondary header-cta" onClick={() => selectTab('mis-memorias')}>Mis Memorias</button>
             <button type="button" className="button button-primary header-cta" onClick={() => selectTab('conectar')}>Conectar mi IA</button>
+            <AccountMenu studentSessionUseCase={studentSessionUseCase} onGoToLogin={() => selectTab('mis-memorias')} />
           </div>
         </div>
       </header>
@@ -222,11 +235,15 @@ export default function HomePage({
 
         <div role="tabpanel" id="panel-mis-memorias" aria-label="Mis Memorias" tabIndex={0} hidden={activeTab !== 'mis-memorias'}>
         <MyMemoriesSection
+          isActive={activeTab === 'mis-memorias'}
           getStudentMemoryUseCase={getStudentMemoryUseCase}
+          saveMemoryNoteUseCase={saveMemoryNoteUseCase}
           studentSessionUseCase={studentSessionUseCase}
           buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
-          buildContentTreeUseCase={buildContentTreeUseCase}
-          getUsageBalanceUseCase={getUsageBalanceUseCase}
+          buildMemoryHierarchyUseCase={buildMemoryHierarchyUseCase}
+          assistantChatUseCase={assistantChatUseCase}
+          synthesizeSpeechUseCase={synthesizeSpeechUseCase}
+          transcribeSpeechUseCase={transcribeSpeechUseCase}
         />
         </div>
 
@@ -239,16 +256,16 @@ export default function HomePage({
         </div>
         <div role="tabpanel" id="panel-precios" aria-labelledby="tab-precios" tabIndex={0} hidden={activeTab !== 'precios'}>
         <PricingSection
-          calculateUsagePriceUseCase={calculateUsagePriceUseCase}
-          startUsageCheckoutUseCase={startUsageCheckoutUseCase}
+          startPlanCheckoutUseCase={startPlanCheckoutUseCase}
           getPaymentGatewayStatusUseCase={getPaymentGatewayStatusUseCase}
           resolvePaymentReturnUseCase={resolvePaymentReturnUseCase}
-          getUsageBalanceUseCase={getUsageBalanceUseCase}
+          getPlanStatusUseCase={getPlanStatusUseCase}
           studentSessionUseCase={studentSessionUseCase}
           onGoToMemories={() => selectTab('mis-memorias')}
         />
         </div>
       </main>
+      {activeTab !== 'mis-memorias' && (
       <footer className="footer">
         <div className="shell footer-grid">
           <div className="footer-brand">
@@ -286,6 +303,7 @@ export default function HomePage({
           <a href="#inicio" onClick={(event) => { event.preventDefault(); selectTab('inicio') }}>Volver al inicio <span aria-hidden="true">↑</span></a>
         </div>
       </footer>
+      )}
     </>
   )
 }

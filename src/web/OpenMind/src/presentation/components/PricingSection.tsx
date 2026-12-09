@@ -1,115 +1,109 @@
-import { useEffect, useId, useMemo, useState } from 'react'
-import type { CSSProperties } from 'react'
-import type { CalculateUsagePriceUseCase } from '@application/use-cases/CalculateUsagePriceUseCase'
+import { useCallback, useEffect, useState } from 'react'
 import type { GetPaymentGatewayStatusUseCase } from '@application/use-cases/GetPaymentGatewayStatusUseCase'
+import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import type { ResolvePaymentReturnUseCase } from '@application/use-cases/ResolvePaymentReturnUseCase'
-import type { GetUsageBalanceUseCase } from '@application/use-cases/GetUsageBalanceUseCase'
-import type { StartUsageCheckoutUseCase } from '@application/use-cases/StartUsageCheckoutUseCase'
+import type { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
 import type { PaymentSessionResult } from '@domain/entities/Payment'
-import { USAGE_PLAN } from '@domain/entities/UsagePlan'
-import type { UsageQuote } from '@domain/entities/UsagePlan'
+import type { PaidPlanId, PlanId, StoragePlan } from '@domain/entities/StoragePlan'
+import { PLAN_CURRENCY, STORAGE_PLANS, planById } from '@domain/entities/StoragePlan'
 import GlowCard from '@presentation/components/GlowCard'
+import PlanStatusCard from '@presentation/components/PlanStatusCard'
 import StripePaymentScreen from '@presentation/components/StripePaymentScreen'
-import UsageBalanceCard from '@presentation/components/UsageBalanceCard'
 
 interface PricingSectionProps {
-  calculateUsagePriceUseCase: CalculateUsagePriceUseCase
-  startUsageCheckoutUseCase: StartUsageCheckoutUseCase
+  startPlanCheckoutUseCase: StartPlanCheckoutUseCase
   getPaymentGatewayStatusUseCase: GetPaymentGatewayStatusUseCase
   resolvePaymentReturnUseCase: ResolvePaymentReturnUseCase
-  getUsageBalanceUseCase: GetUsageBalanceUseCase
+  getPlanStatusUseCase: GetPlanStatusUseCase
   studentSessionUseCase: StudentSessionUseCase
   onGoToMemories?: () => void
 }
 
-const dinero = new Intl.NumberFormat('es-EC', { style: 'currency', currency: USAGE_PLAN.currency })
-const horasTexto = (horas: number) => `${horas} ${horas === 1 ? 'hora' : 'horas'}`
+const dinero = new Intl.NumberFormat('es-EC', { style: 'currency', currency: PLAN_CURRENCY, minimumFractionDigits: 0 })
+const GRATIS = planById('gratis')
 
 export default function PricingSection({
-  calculateUsagePriceUseCase,
-  startUsageCheckoutUseCase,
+  startPlanCheckoutUseCase,
   getPaymentGatewayStatusUseCase,
   resolvePaymentReturnUseCase,
-  getUsageBalanceUseCase,
+  getPlanStatusUseCase,
   studentSessionUseCase,
   onGoToMemories,
 }: PricingSectionProps) {
-  const sliderId = useId()
-  const [horas, setHoras] = useState(10)
-  const [checkoutQuote, setCheckoutQuote] = useState<UsageQuote | null>(null)
+  const [checkoutPlan, setCheckoutPlan] = useState<StoragePlan | null>(null)
   const [paymentResult, setPaymentResult] = useState<PaymentSessionResult | null>(null)
   const [verifyingReturn, setVerifyingReturn] = useState(() => resolvePaymentReturnUseCase.hasPendingReturn())
-  const configStatus = useMemo(() => getPaymentGatewayStatusUseCase.execute(), [getPaymentGatewayStatusUseCase])
-  const cotizacion = useMemo(() => calculateUsagePriceUseCase.execute(horas), [calculateUsagePriceUseCase, horas])
-  const gratis = cotizacion.paidHours === 0
+  const [configStatus] = useState(() => getPaymentGatewayStatusUseCase.execute())
   const [correo, setCorreo] = useState<string | null | undefined>(undefined)
-  const sinSesion = !gratis && correo === null
+  const [planActual, setPlanActual] = useState<PlanId | null>(null)
+
+  const cargarPlan = useCallback((actual: string | null) => {
+    if (!actual) return setPlanActual(null)
+    getPlanStatusUseCase.execute().then((estado) => setPlanActual(estado?.plan ?? null)).catch(() => setPlanActual(null))
+  }, [getPlanStatusUseCase])
 
   useEffect(() => {
     let activo = true
-    studentSessionUseCase.currentEmail().then((actual) => { if (activo) setCorreo(actual) })
-    const dejarDeEscuchar = studentSessionUseCase.watch((actual) => { if (activo) setCorreo(actual) })
+    const actualizar = (actual: string | null) => {
+      if (!activo) return
+      setCorreo(actual)
+      cargarPlan(actual)
+    }
+    studentSessionUseCase.currentEmail().then(actualizar)
+    const dejarDeEscuchar = studentSessionUseCase.watch(actualizar)
     return () => {
       activo = false
       dejarDeEscuchar()
     }
-  }, [studentSessionUseCase])
+  }, [studentSessionUseCase, cargarPlan])
 
   useEffect(() => {
     if (!verifyingReturn) return
     let active = true
-    void resolvePaymentReturnUseCase
-      .execute()
-      .then((result) => {
-        if (!active) return
-        if (result) {
-          setPaymentResult(result)
-          if (result.totalHours) {
-            setHoras(result.totalHours)
-          }
-        }
-        setVerifyingReturn(false)
-      })
-
+    void resolvePaymentReturnUseCase.execute().then((result) => {
+      if (!active) return
+      if (result) setPaymentResult(result)
+      setVerifyingReturn(false)
+    })
     return () => {
       active = false
     }
   }, [resolvePaymentReturnUseCase, verifyingReturn])
 
-  function abrirPasarela() {
-    if (gratis) return
+  function elegir(plan: StoragePlan) {
     if (!correo) {
       onGoToMemories?.()
       return
     }
+    if (plan.id === 'gratis') return
     setPaymentResult(null)
-    setCheckoutQuote(cotizacion)
+    setCheckoutPlan(plan)
   }
 
-  function volverASelector() {
+  function volverAPlanes() {
     resolvePaymentReturnUseCase.clear()
     setPaymentResult(null)
-    setCheckoutQuote(null)
+    setCheckoutPlan(null)
+    cargarPlan(correo ?? null)
   }
 
   function reintentarPago() {
     resolvePaymentReturnUseCase.clear()
-    const targetHours = paymentResult?.totalHours ?? checkoutQuote?.hours ?? horas
-    const retryQuote = calculateUsagePriceUseCase.execute(targetHours)
+    const plan = paymentResult?.plan ?? (checkoutPlan?.id as PaidPlanId | undefined)
     setPaymentResult(null)
-    setCheckoutQuote(retryQuote.paidHours > 0 ? retryQuote : null)
+    setCheckoutPlan(plan ? planById(plan) : null)
   }
 
-  if (verifyingReturn || paymentResult || checkoutQuote) {
+  if (verifyingReturn || paymentResult || checkoutPlan) {
     return (
       <StripePaymentScreen
-        quote={checkoutQuote}
+        plan={checkoutPlan}
         configStatus={configStatus}
         result={paymentResult}
         verifying={verifyingReturn}
-        startUsageCheckoutUseCase={startUsageCheckoutUseCase}
-        onBack={volverASelector}
+        startPlanCheckoutUseCase={startPlanCheckoutUseCase}
+        onBack={volverAPlanes}
         onPaymentError={(errorResult) => setPaymentResult(errorResult)}
         onRetry={reintentarPago}
         onGoToMemories={onGoToMemories}
@@ -117,72 +111,65 @@ export default function PricingSection({
     )
   }
 
-  const textoBoton = gratis
-    ? `Tienes ${USAGE_PLAN.freeHoursPerDay} horas gratis cada día`
-    : correo === undefined ? 'Revisando tu sesión…'
-    : sinSesion ? 'Inicia sesión para comprar'
-    : `Pagar ${dinero.format(cotizacion.totalUsd)} con Stripe`
+  const textoBoton = (plan: StoragePlan) => {
+    if (planActual === plan.id) return 'Tu plan actual'
+    if (plan.id === 'gratis') return planActual ? 'Incluido' : 'Empieza gratis'
+    if (correo === undefined) return 'Revisando tu sesión…'
+    if (!correo) return 'Inicia sesión para suscribirte'
+    return `Suscribirme por ${dinero.format(plan.monthlyPriceUsd)}/mes`
+  }
 
   return (
     <section className="section pricing" id="precios">
-      <div className="shell pricing-layout">
-        <div className="pricing-intro">
-          <h2>{USAGE_PLAN.freeHoursPerDay} horas gratis <span>cada día.</span></h2>
-          <p>
-            Todos los días tienes {USAGE_PLAN.freeHoursPerDay} horas de uso gratis, que se renuevan a medianoche. Si un día necesitas más,
-            compra horas extra a {dinero.format(USAGE_PLAN.pricePerHourUsd)} cada una: sin suscripción y no vencen.
-          </p>
-          <ul className="pricing-facts">
-            <li>Las horas extra solo se gastan cuando ya usaste las gratis del día.</li>
-            <li>Tu memoria sigue siendo tuya aunque no compres horas.</li>
-            <li>Una hora de uso sirve con cualquier IA conectada: ChatGPT, Gemini, Claude o Grok.</li>
-            <li>El pago se procesa con Stripe.</li>
-          </ul>
-          <UsageBalanceCard getUsageBalanceUseCase={getUsageBalanceUseCase} studentSessionUseCase={studentSessionUseCase} />
+      <div className="shell">
+        <div className="pricing-head">
+          <div className="pricing-intro">
+            <h2>{GRATIS.storageLabel} gratis. <span>Más espacio cuando lo necesites.</span></h2>
+            <p>
+              Tu memoria empieza con {GRATIS.storageLabel} gratis, sin límite de tiempo, para todas tus IAs. Cuando tu material
+              crezca, amplía el espacio con una suscripción mensual. El asistente con avatar tiene {GRATIS.dailyChatMessages} mensajes
+              gratis al día y no tiene límite en los planes pagados.
+            </p>
+          </div>
+          <PlanStatusCard getPlanStatusUseCase={getPlanStatusUseCase} studentSessionUseCase={studentSessionUseCase} />
         </div>
 
-        <GlowCard className="pricing-card">
-          <label className="pricing-label" htmlFor={sliderId}>¿Cuántas horas extra quieres comprar?</label>
-          <output className="pricing-hours" htmlFor={sliderId} aria-live="polite">{horasTexto(cotizacion.hours)}</output>
-          <input
-            id={sliderId}
-            className="pricing-slider"
-            type="range"
-            min={USAGE_PLAN.minHours}
-            max={USAGE_PLAN.maxHours}
-            step={1}
-            value={cotizacion.hours}
-            aria-valuetext={`${horasTexto(cotizacion.hours)}, total ${dinero.format(cotizacion.totalUsd)}`}
-            onChange={(event) => setHoras(Number(event.target.value))}
-            style={{ '--avance': `${((cotizacion.hours - USAGE_PLAN.minHours) / (USAGE_PLAN.maxHours - USAGE_PLAN.minHours)) * 100}%` } as CSSProperties}
-          />
-          <div className="pricing-scale" aria-hidden="true">
-            <span>{USAGE_PLAN.minHours} h</span>
-            <span>{USAGE_PLAN.maxHours} h</span>
-          </div>
+        <div className="plan-grid">
+          {STORAGE_PLANS.map((plan) => {
+            const actual = planActual === plan.id
+            return (
+              <GlowCard key={plan.id} className={`plan-card${plan.highlighted ? ' plan-card-highlighted' : ''}`}>
+                <div className="plan-top">
+                  <h3 className="plan-name">{plan.name}</h3>
+                  {plan.highlighted && <span className="plan-badge">Recomendado</span>}
+                  {actual && <span className="plan-badge plan-badge-current">Tu plan</span>}
+                </div>
+                <p className="plan-price">
+                  {dinero.format(plan.monthlyPriceUsd)}<span>{plan.monthlyPriceUsd === 0 ? 'para siempre' : '/mes'}</span>
+                </p>
+                <p className="plan-storage">{plan.storageLabel} de memoria</p>
+                <ul className="pricing-facts plan-features">
+                  {plan.features.map((f) => <li key={f}>{f}</li>)}
+                </ul>
+                <button
+                  type="button"
+                  className={`button ${plan.highlighted && !actual ? 'button-primary' : 'button-secondary'} pricing-pay`}
+                  disabled={actual || correo === undefined || (plan.id === 'gratis' && Boolean(correo))}
+                  onClick={() => elegir(plan)}
+                >
+                  {textoBoton(plan)}
+                </button>
+              </GlowCard>
+            )
+          })}
+        </div>
 
-          <dl className="pricing-breakdown">
-            <div>
-              <dt>{horasTexto(cotizacion.paidHours)} × {dinero.format(cotizacion.pricePerHourUsd)}</dt>
-              <dd>{dinero.format(cotizacion.totalUsd)}</dd>
-            </div>
-            <div className="pricing-total">
-              <dt>Total</dt>
-              <dd>{dinero.format(cotizacion.totalUsd)}</dd>
-            </div>
-          </dl>
-
-          <button
-            type="button"
-            className="button button-primary pricing-pay"
-            disabled={gratis || correo === undefined}
-            onClick={abrirPasarela}
-          >
-            {textoBoton}
-          </button>
-          {!gratis && correo && <p className="pricing-account">Las horas se acreditan a <strong>{correo}</strong>.</p>}
-          {sinSesion && <p className="pricing-account">Necesitas una cuenta para que las horas queden a tu nombre.</p>}
-        </GlowCard>
+        <ul className="pricing-facts pricing-notes">
+          <li>Tu memoria siempre es tuya: si dejas de pagar, conservas todo lo guardado; solo no puedes agregar más hasta liberar espacio o renovar.</li>
+          <li>Cuenta el texto de tus notas y los archivos que subes (sílabos, PDFs, fotos de la pizarra).</li>
+          <li>Conectar tus IAs (ChatGPT, Gemini, Claude, Grok) no tiene límite de tiempo en ningún plan.</li>
+          <li>El pago y la renovación mensual se procesan con Stripe.</li>
+        </ul>
       </div>
     </section>
   )

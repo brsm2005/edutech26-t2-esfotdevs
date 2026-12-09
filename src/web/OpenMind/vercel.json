@@ -1,4 +1,17 @@
 {
+  "functions": {
+    "api/tts.ts": { "maxDuration": 60 },
+    "api/stt.ts": { "maxDuration": 30 },
+    "api/assistant.ts": { "maxDuration": 30 }
+  },
+  "headers": [
+    {
+      "source": "/models/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/mcp", "destination": "https://sxiooanldoifxvdjddsy.supabase.co/functions/v1/mcp?via=web" },
     { "source": "/.well-known/oauth-protected-resource/mcp", "destination": "https://sxiooanldoifxvdjddsy.supabase.co/functions/v1/mcp/.well-known/oauth-protected-resource?via=web" },
