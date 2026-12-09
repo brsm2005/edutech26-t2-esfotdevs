@@ -72,11 +72,11 @@ export default function PricingSection({
   }, [resolvePaymentReturnUseCase, verifyingReturn])
 
   function elegir(plan: StoragePlan) {
-    if (plan.id === 'gratis') return
     if (!correo) {
       onGoToMemories?.()
       return
     }
+    if (plan.id === 'gratis') return
     setPaymentResult(null)
     setCheckoutPlan(plan)
   }
@@ -145,7 +145,7 @@ export default function PricingSection({
                   {actual && <span className="plan-badge plan-badge-current">Tu plan</span>}
                 </div>
                 <p className="plan-price">
-                  {plan.monthlyPriceUsd === 0 ? 'Gratis' : <>{dinero.format(plan.monthlyPriceUsd)}<span>/mes</span></>}
+                  {dinero.format(plan.monthlyPriceUsd)}<span>{plan.monthlyPriceUsd === 0 ? 'para siempre' : '/mes'}</span>
                 </p>
                 <p className="plan-storage">{plan.storageLabel} de memoria</p>
                 <ul className="pricing-facts plan-features">
@@ -154,7 +154,7 @@ export default function PricingSection({
                 <button
                   type="button"
                   className={`button ${plan.highlighted && !actual ? 'button-primary' : 'button-secondary'} pricing-pay`}
-                  disabled={plan.id === 'gratis' || actual || correo === undefined}
+                  disabled={actual || correo === undefined || (plan.id === 'gratis' && Boolean(correo))}
                   onClick={() => elegir(plan)}
                 >
                   {textoBoton(plan)}
