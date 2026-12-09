@@ -2,20 +2,20 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
 import type { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
-import type { GetUsageBalanceUseCase } from '@application/use-cases/GetUsageBalanceUseCase'
+import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import type { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
 import type { StudentMemory } from '@domain/entities/StudentMemory'
 import GlowCard from '@presentation/components/GlowCard'
 import MemoryDashboard from '@presentation/components/memory/MemoryDashboard'
-import UsageBalanceCard from '@presentation/components/UsageBalanceCard'
+import PlanStatusCard from '@presentation/components/PlanStatusCard'
 
 interface MyMemoriesSectionProps {
   getStudentMemoryUseCase: GetStudentMemoryUseCase
   studentSessionUseCase: StudentSessionUseCase
   buildKnowledgeGraphUseCase: BuildKnowledgeGraphUseCase
   buildContentTreeUseCase: BuildContentTreeUseCase
-  getUsageBalanceUseCase: GetUsageBalanceUseCase
+  getPlanStatusUseCase: GetPlanStatusUseCase
 }
 
 type Estado =
@@ -31,7 +31,7 @@ export default function MyMemoriesSection({
   studentSessionUseCase,
   buildKnowledgeGraphUseCase,
   buildContentTreeUseCase,
-  getUsageBalanceUseCase,
+  getPlanStatusUseCase,
 }: MyMemoriesSectionProps) {
   const inputId = useId()
   const [email, setEmail] = useState('')
@@ -104,7 +104,7 @@ export default function MyMemoriesSection({
         memory={estado.memoria}
         buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
         buildContentTreeUseCase={buildContentTreeUseCase}
-        usageBalance={<UsageBalanceCard getUsageBalanceUseCase={getUsageBalanceUseCase} studentSessionUseCase={studentSessionUseCase} compact />}
+        usageBalance={<PlanStatusCard getPlanStatusUseCase={getPlanStatusUseCase} studentSessionUseCase={studentSessionUseCase} compact />}
         onLogout={handleLogout}
       />
     )

@@ -1,14 +1,14 @@
-import type { UsageBalance } from '@domain/entities/UsagePlan'
-import type { UsageRepository } from '@domain/repositories/UsageRepository'
+import type { PlanStatus } from '@domain/entities/StoragePlan'
+import type { PlanRepository } from '@domain/repositories/PlanRepository'
 
-export class GetUsageBalanceUseCase {
-  private readonly usageRepository: UsageRepository
+export class GetPlanStatusUseCase {
+  private readonly planRepository: PlanRepository
 
-  constructor(usageRepository: UsageRepository) {
-    this.usageRepository = usageRepository
+  constructor(planRepository: PlanRepository) {
+    this.planRepository = planRepository
   }
 
-  execute(): Promise<UsageBalance | null> {
-    return this.usageRepository.getUsageBalance()
+  execute(): Promise<PlanStatus | null> {
+    return this.planRepository.getPlanStatus()
   }
 }

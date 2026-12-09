@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
 import type { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
-import type { CalculateUsagePriceUseCase } from '@application/use-cases/CalculateUsagePriceUseCase'
 import type { GetPaymentGatewayStatusUseCase } from '@application/use-cases/GetPaymentGatewayStatusUseCase'
 import type { ResolvePaymentReturnUseCase } from '@application/use-cases/ResolvePaymentReturnUseCase'
-import type { StartUsageCheckoutUseCase } from '@application/use-cases/StartUsageCheckoutUseCase'
-import type { GetUsageBalanceUseCase } from '@application/use-cases/GetUsageBalanceUseCase'
+import type { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
+import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import type { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
 import type { ConnectClient } from '@domain/entities/ConnectClient'
@@ -38,11 +37,10 @@ interface HomePageProps {
   studentSessionUseCase: StudentSessionUseCase
   buildKnowledgeGraphUseCase: BuildKnowledgeGraphUseCase
   buildContentTreeUseCase: BuildContentTreeUseCase
-  calculateUsagePriceUseCase: CalculateUsagePriceUseCase
-  startUsageCheckoutUseCase: StartUsageCheckoutUseCase
+  startPlanCheckoutUseCase: StartPlanCheckoutUseCase
   getPaymentGatewayStatusUseCase: GetPaymentGatewayStatusUseCase
   resolvePaymentReturnUseCase: ResolvePaymentReturnUseCase
-  getUsageBalanceUseCase: GetUsageBalanceUseCase
+  getPlanStatusUseCase: GetPlanStatusUseCase
 }
 
 const navTabs = [
@@ -81,11 +79,10 @@ export default function HomePage({
   studentSessionUseCase,
   buildKnowledgeGraphUseCase,
   buildContentTreeUseCase,
-  calculateUsagePriceUseCase,
-  startUsageCheckoutUseCase,
+  startPlanCheckoutUseCase,
   getPaymentGatewayStatusUseCase,
   resolvePaymentReturnUseCase,
-  getUsageBalanceUseCase,
+  getPlanStatusUseCase,
 }: HomePageProps) {
   const [activeTab, setActiveTab] = useState<TabId>(() => tabFromHash(resolvePaymentReturnUseCase.hasPendingReturn()))
 
@@ -228,7 +225,7 @@ export default function HomePage({
           studentSessionUseCase={studentSessionUseCase}
           buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
           buildContentTreeUseCase={buildContentTreeUseCase}
-          getUsageBalanceUseCase={getUsageBalanceUseCase}
+          getPlanStatusUseCase={getPlanStatusUseCase}
         />
         </div>
 
@@ -241,11 +238,10 @@ export default function HomePage({
         </div>
         <div role="tabpanel" id="panel-precios" aria-labelledby="tab-precios" tabIndex={0} hidden={activeTab !== 'precios'}>
         <PricingSection
-          calculateUsagePriceUseCase={calculateUsagePriceUseCase}
-          startUsageCheckoutUseCase={startUsageCheckoutUseCase}
+          startPlanCheckoutUseCase={startPlanCheckoutUseCase}
           getPaymentGatewayStatusUseCase={getPaymentGatewayStatusUseCase}
           resolvePaymentReturnUseCase={resolvePaymentReturnUseCase}
-          getUsageBalanceUseCase={getUsageBalanceUseCase}
+          getPlanStatusUseCase={getPlanStatusUseCase}
           studentSessionUseCase={studentSessionUseCase}
           onGoToMemories={() => selectTab('mis-memorias')}
         />

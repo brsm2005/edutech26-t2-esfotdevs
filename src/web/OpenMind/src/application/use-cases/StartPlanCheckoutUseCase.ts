@@ -1,8 +1,8 @@
-import type { UsageQuote } from '@domain/entities/UsagePlan'
+import type { PaidPlanId } from '@domain/entities/StoragePlan'
 import type { AuthRepository } from '@domain/repositories/AuthRepository'
 import type { PaymentGateway } from '@domain/repositories/PaymentGateway'
 
-export class StartUsageCheckoutUseCase {
+export class StartPlanCheckoutUseCase {
   private readonly paymentGateway: PaymentGateway
   private readonly authRepository: AuthRepository
 
@@ -11,10 +11,9 @@ export class StartUsageCheckoutUseCase {
     this.authRepository = authRepository
   }
 
-  async execute(quote: UsageQuote): Promise<void> {
+  async execute(plan: PaidPlanId): Promise<void> {
     const [email, accessToken] = await Promise.all([this.authRepository.getSessionEmail(), this.authRepository.getAccessToken()])
-    if (!email || !accessToken) throw new Error('Inicia sesión para comprar horas: así sabemos a qué cuenta acreditarlas.')
-    if (quote.paidHours === 0) throw new Error('Elige al menos una hora extra para comprar.')
-    await this.paymentGateway.startCheckout({ quote, email, accessToken })
+    if (!email || !accessToken) throw new Error('Inicia sesión para suscribirte: así sabemos a qué cuenta activar el plan.')
+    await this.paymentGateway.startCheckout({ plan, email, accessToken })
   }
 }

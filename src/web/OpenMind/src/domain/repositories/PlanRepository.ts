@@ -1,5 +1,5 @@
-import type { UsageBalance } from '@domain/entities/UsagePlan'
+import type { PlanStatus } from '@domain/entities/StoragePlan'
 
-export interface UsageRepository {
-  getUsageBalance(): Promise<UsageBalance | null>
+export interface PlanRepository {
+  getPlanStatus(): Promise<PlanStatus | null>
 }
