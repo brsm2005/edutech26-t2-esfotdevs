@@ -1,21 +1,30 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import type { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
+import type { AssistantChatUseCase } from '@application/use-cases/AssistantChatUseCase'
 import type { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
-import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
+import type { BuildMemoryHierarchyUseCase } from '@application/use-cases/BuildMemoryHierarchyUseCase'
 import type { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
+import type { SaveMemoryNoteUseCase } from '@application/use-cases/SaveMemoryNoteUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
+import type { SynthesizeSpeechUseCase } from '@application/use-cases/SynthesizeSpeechUseCase'
+import type { TranscribeSpeechUseCase } from '@application/use-cases/TranscribeSpeechUseCase'
+import type { AssistantUsedNote } from '@domain/entities/AssistantChat'
+import type { MemoryNote } from '@domain/entities/MemoryNote'
 import type { StudentMemory } from '@domain/entities/StudentMemory'
+import AssistantSection from '@presentation/components/AssistantSection'
 import GlowCard from '@presentation/components/GlowCard'
 import MemoryDashboard from '@presentation/components/memory/MemoryDashboard'
-import PlanStatusCard from '@presentation/components/PlanStatusCard'
 
 interface MyMemoriesSectionProps {
+  isActive: boolean
   getStudentMemoryUseCase: GetStudentMemoryUseCase
+  saveMemoryNoteUseCase: SaveMemoryNoteUseCase
   studentSessionUseCase: StudentSessionUseCase
   buildKnowledgeGraphUseCase: BuildKnowledgeGraphUseCase
-  buildContentTreeUseCase: BuildContentTreeUseCase
-  getPlanStatusUseCase: GetPlanStatusUseCase
+  buildMemoryHierarchyUseCase: BuildMemoryHierarchyUseCase
+  assistantChatUseCase: AssistantChatUseCase
+  synthesizeSpeechUseCase: SynthesizeSpeechUseCase
+  transcribeSpeechUseCase: TranscribeSpeechUseCase
 }
 
 type Estado =
@@ -26,17 +35,76 @@ type Estado =
   | { tipo: 'memoria'; memoria: StudentMemory }
   | { tipo: 'error'; mensaje: string }
 
+function normalizeMatch(value: string | null | undefined): string {
+  return (value ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+}
+
+function matchReferencedNoteIds(
+  allNotes: readonly MemoryNote[],
+  usedNotes: readonly AssistantUsedNote[],
+): Set<number> {
+  const matched = new Set<number>()
+  for (const used of usedNotes) {
+    const byId = used.id > 0 ? allNotes.find((n) => n.id === used.id) : undefined
+    if (byId) {
+      matched.add(byId.id)
+      continue
+    }
+    const usedPath = normalizeMatch(used.ruta)
+    const byPath = usedPath ? allNotes.find((n) => normalizeMatch(n.rutaVault) === usedPath) : undefined
+    if (byPath) {
+      matched.add(byPath.id)
+      continue
+    }
+    const usedTitle = normalizeMatch(used.titulo)
+    const byTitle = usedTitle ? allNotes.find((n) => normalizeMatch(n.title) === usedTitle) : undefined
+    if (byTitle) {
+      matched.add(byTitle.id)
+    }
+  }
+
+  // Si ninguna nota coincidió exactamente pero el asistente mencionó una materia, enfocamos esa materia.
+  if (matched.size === 0) {
+    const usedMaterias = new Set(usedNotes.map((u) => normalizeMatch(u.materia)).filter(Boolean))
+    for (const note of allNotes) {
+      if (usedMaterias.has(normalizeMatch(note.materia))) {
+        matched.add(note.id)
+      }
+    }
+  }
+  return matched
+}
+
 export default function MyMemoriesSection({
+  isActive,
   getStudentMemoryUseCase,
+  saveMemoryNoteUseCase,
   studentSessionUseCase,
   buildKnowledgeGraphUseCase,
-  buildContentTreeUseCase,
-  getPlanStatusUseCase,
+  buildMemoryHierarchyUseCase,
+  assistantChatUseCase,
+  synthesizeSpeechUseCase,
+  transcribeSpeechUseCase,
 }: MyMemoriesSectionProps) {
   const inputId = useId()
   const [email, setEmail] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [estado, setEstado] = useState<Estado>({ tipo: 'revisando' })
+  const [assistantFocus, setAssistantFocus] = useState<{ noteIds: ReadonlySet<number>; nonce: number } | null>(null)
+  const focusTimerRef = useRef<number | null>(null)
+
+  const clearFocusTimer = useCallback(() => {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current)
+      focusTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => clearFocusTimer, [clearFocusTimer])
 
   const cargarMemoria = useCallback(async () => {
     setEstado({ tipo: 'cargando' })
@@ -98,14 +166,61 @@ export default function MyMemoriesSection({
     setEstado({ tipo: 'formulario' })
   }
 
+  const refrescarMemoria = useCallback(async () => {
+    try {
+      const memoria = await getStudentMemoryUseCase.execute()
+      if (memoria) setEstado({ tipo: 'memoria', memoria })
+    } catch {
+      // Mantiene la memoria ya cargada si falla el refresco silencioso.
+    }
+  }, [getStudentMemoryUseCase])
+
+  const handleClearAssistantFocus = useCallback(() => {
+    clearFocusTimer()
+    setAssistantFocus(null)
+  }, [clearFocusTimer])
+
+  const handleAssistantNotesReferenced = useCallback(
+    (usedNotes: readonly AssistantUsedNote[]) => {
+      if (estado.tipo !== 'memoria') return
+      const matched = matchReferencedNoteIds(estado.memoria.notes, usedNotes)
+      if (matched.size === 0) return
+      clearFocusTimer()
+      setAssistantFocus((prev) => ({ noteIds: matched, nonce: (prev?.nonce ?? 0) + 1 }))
+    },
+    [clearFocusTimer, estado],
+  )
+
+  const handleAssistantSpeechFinished = useCallback(() => {
+    clearFocusTimer()
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null
+      setAssistantFocus(null)
+    }, 12_000)
+  }, [clearFocusTimer])
+
   if (estado.tipo === 'memoria') {
     return (
       <MemoryDashboard
+        isActive={isActive}
         memory={estado.memoria}
         buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
-        buildContentTreeUseCase={buildContentTreeUseCase}
-        usageBalance={<PlanStatusCard getPlanStatusUseCase={getPlanStatusUseCase} studentSessionUseCase={studentSessionUseCase} compact />}
-        onLogout={handleLogout}
+        buildMemoryHierarchyUseCase={buildMemoryHierarchyUseCase}
+        saveMemoryNoteUseCase={saveMemoryNoteUseCase}
+        onMemoryUpdated={refrescarMemoria}
+        assistantFocus={assistantFocus}
+        onClearAssistantFocus={handleClearAssistantFocus}
+        assistantPanel={(
+          <AssistantSection
+            isActive={isActive}
+            notes={estado.memoria.notes}
+            assistantChatUseCase={assistantChatUseCase}
+            synthesizeSpeechUseCase={synthesizeSpeechUseCase}
+            transcribeSpeechUseCase={transcribeSpeechUseCase}
+            onNotesReferenced={handleAssistantNotesReferenced}
+            onSpeechFinished={handleAssistantSpeechFinished}
+          />
+        )}
       />
     )
   }
@@ -115,7 +230,7 @@ export default function MyMemoriesSection({
       <div className="shell memories-shell">
         <div className="memories-heading">
           <h2>Mis <span>Memorias.</span></h2>
-          <p>Ingresa con la cuenta que usas en OpenMind para consultar tus apuntes y materias guardadas.</p>
+          <p>Ingresa con la cuenta que usas en OpenMind para consultar tus apuntes y materias / temas guardados.</p>
         </div>
 
         <GlowCard className="memories-card">
