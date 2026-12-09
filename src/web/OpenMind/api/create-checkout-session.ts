@@ -1,9 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
 interface CreateCheckoutBody {
-  paidHours?: unknown
+  plan?: unknown
   successUrl?: unknown
   cancelUrl?: unknown
+}
+
+interface StripeSubscription {
+  id?: string
+  status?: string
+  current_period_end?: number
+  items?: { data?: { current_period_end?: number }[] }
 }
 
 interface StripeSessionPayload {
@@ -14,16 +21,20 @@ interface StripeSessionPayload {
   amount_total?: number
   currency?: string
   metadata?: Record<string, string>
+  subscription?: StripeSubscription | string | null
   error?: { message?: string }
 }
 
 const STRIPE_API_BASE = 'https://api.stripe.com/v1/checkout/sessions'
 const VALID_SESSION_ID = /^cs_(test|live)_[a-zA-Z0-9]+$/
 
-// El precio lo fija el servidor (igual que USAGE_PLAN): $3 por hora extra.
-// Las 3 horas gratis son diarias y las controla Supabase; aquí no se venden.
-const PRICE_PER_HOUR_CENTS = 300
-const MAX_PAID_HOURS = 40
+// Los precios los fija el servidor (igual que STORAGE_PLANS en la web): suscripcion mensual.
+// El plan gratis (100 MB) no se vende; lo controla Supabase.
+const PLANES: Record<string, { nombre: string; centavos: number; descripcion: string }> = {
+  plus: { nombre: 'OpenMind Plus', centavos: 200, descripcion: '2 GB de memoria y asistente sin limite de mensajes. Se renueva cada mes.' },
+  pro: { nombre: 'OpenMind Pro', centavos: 500, descripcion: '10 GB de memoria y asistente sin limite de mensajes. Se renueva cada mes.' },
+}
+const UN_MES_SEGUNDOS = 31 * 24 * 3600
 const DEFAULT_SUPABASE_URL = 'https://sxiooanldoifxvdjddsy.supabase.co'
 const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_g1_BUZ22uYcfLiXlM0PTGA_UDaODBi6'
 
@@ -43,18 +54,30 @@ async function emailFromToken(req: IncomingMessage, env: Env): Promise<string | 
   return user.email?.trim().toLowerCase() || null
 }
 
-// Suma las horas pagadas; acreditar_horas es idempotente por id de sesión de Stripe.
-async function creditHours(env: Env, email: string, hours: number, sessionId: string): Promise<boolean> {
+// Activa el plan pagado; activar_suscripcion es idempotente por id de sesion de Stripe.
+async function activatePlan(env: Env, email: string, plan: string, sessionId: string, subscriptionId: string | null, validUntil: Date): Promise<boolean> {
   const serviceKey = (env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()
   if (!serviceKey) return false
   const headers: Record<string, string> = { apikey: serviceKey, 'Content-Type': 'application/json' }
   if (serviceKey.startsWith('eyJ')) headers.Authorization = `Bearer ${serviceKey}`
-  const res = await fetch(`${supabaseUrl(env)}/rest/v1/rpc/acreditar_horas`, {
+  const res = await fetch(`${supabaseUrl(env)}/rest/v1/rpc/activar_suscripcion`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ p_email: email, p_horas: hours, p_referencia: sessionId }),
+    body: JSON.stringify({
+      p_email: email,
+      p_plan: plan,
+      p_referencia: sessionId,
+      p_subscription: subscriptionId,
+      p_vigente_hasta: validUntil.toISOString(),
+    }),
   })
   return res.ok
+}
+
+// Fin del periodo pagado. En versiones nuevas de la API de Stripe esta en los items de la suscripcion.
+function periodEnd(subscription: StripeSubscription | null): Date {
+  const seconds = subscription?.current_period_end ?? subscription?.items?.data?.[0]?.current_period_end
+  return new Date((seconds ?? Math.floor(Date.now() / 1000) + UN_MES_SEGUNDOS) * 1000)
 }
 
 function sendJson(res: ServerResponse, statusCode: number, payload: Record<string, unknown>): void {
@@ -124,7 +147,7 @@ async function handleGetSession(
     return
   }
 
-  const stripeRes = await fetch(`${STRIPE_API_BASE}/${encodeURIComponent(sessionId)}`, {
+  const stripeRes = await fetch(`${STRIPE_API_BASE}/${encodeURIComponent(sessionId)}?expand[]=subscription`, {
     method: 'GET',
     headers: {
       Authorization: `Bearer ${secretKey}`,
@@ -139,23 +162,24 @@ async function handleGetSession(
     return
   }
 
-  const hours = Number(data.metadata?.hours ?? 0)
-  const paidHours = Number(data.metadata?.paidHours ?? 0)
+  const plan = data.metadata?.plan ?? ''
   const email = data.metadata?.email
-  const paid = data.payment_status === 'paid'
-  const credited = paid && email && data.id && Number.isInteger(paidHours) && paidHours > 0
-    ? await creditHours(env, email, paidHours, data.id)
+  const subscription = typeof data.subscription === 'object' ? data.subscription : null
+  const paid = data.status === 'complete' && data.payment_status === 'paid'
+  const validUntil = periodEnd(subscription)
+  const activated = paid && email && data.id && plan in PLANES
+    ? await activatePlan(env, email, plan, data.id, subscription?.id ?? (typeof data.subscription === 'string' ? data.subscription : null), validUntil)
     : false
 
   sendJson(res, 200, {
-    creditedHours: credited ? paidHours : undefined,
+    activatedPlan: activated ? plan : undefined,
+    plan: plan in PLANES ? plan : undefined,
+    validUntil: activated ? validUntil.toISOString() : undefined,
     sessionId: data.id,
     status: data.status,
     paymentStatus: data.payment_status,
     amountCents: data.amount_total,
     currency: data.currency,
-    hours: Number.isFinite(hours) && hours > 0 ? hours : undefined,
-    paidHours: Number.isFinite(paidHours) && paidHours > 0 ? paidHours : undefined,
   })
 }
 
@@ -173,44 +197,37 @@ async function handleCreateSession(
 
   const email = await emailFromToken(req, env)
   if (!email) {
-    sendJson(res, 401, { error: 'Inicia sesión en OpenMind para comprar horas.' })
+    sendJson(res, 401, { error: 'Inicia sesión en OpenMind para suscribirte.' })
     return
   }
 
-  const paidHours = typeof body.paidHours === 'number' ? body.paidHours : NaN
-  if (!Number.isInteger(paidHours) || paidHours < 1 || paidHours > MAX_PAID_HOURS) {
-    sendJson(res, 400, { error: `Elige entre 1 y ${MAX_PAID_HOURS} horas pagadas.` })
+  const plan = typeof body.plan === 'string' ? body.plan : ''
+  const elegido = PLANES[plan]
+  if (!elegido) {
+    sendJson(res, 400, { error: 'Elige el plan Plus o Pro.' })
     return
   }
-
-  const amountCents = paidHours * PRICE_PER_HOUR_CENTS
-  const hours = paidHours
-  const rawCurrency = 'usd'
 
   if (!isValidHttpUrl(body.successUrl) || !isValidHttpUrl(body.cancelUrl)) {
     sendJson(res, 400, { error: 'Las URLs de retorno de Stripe no son válidas.' })
     return
   }
 
-  const productName = paidHours > 0
-    ? `OpenMind · ${paidHours} ${paidHours === 1 ? 'hora' : 'horas'} extra`
-    : 'OpenMind · Horas de uso'
-
-  const productDescription = 'Horas extra de uso de OpenMind. No vencen y se usan después de las 3 horas gratis de cada día.'
-
   const form = new URLSearchParams({
-    mode: 'payment',
+    mode: 'subscription',
     success_url: body.successUrl,
     cancel_url: body.cancelUrl,
     'line_items[0][quantity]': '1',
-    'line_items[0][price_data][currency]': rawCurrency,
-    'line_items[0][price_data][unit_amount]': String(amountCents),
-    'line_items[0][price_data][product_data][name]': productName,
-    'line_items[0][price_data][product_data][description]': productDescription,
+    'line_items[0][price_data][currency]': 'usd',
+    'line_items[0][price_data][unit_amount]': String(elegido.centavos),
+    'line_items[0][price_data][recurring][interval]': 'month',
+    'line_items[0][price_data][product_data][name]': elegido.nombre,
+    'line_items[0][price_data][product_data][description]': elegido.descripcion,
     customer_email: email,
     'metadata[email]': email,
-    'metadata[hours]': String(hours),
-    'metadata[paidHours]': String(paidHours),
+    'metadata[plan]': plan,
+    'subscription_data[metadata][email]': email,
+    'subscription_data[metadata][plan]': plan,
   })
 
   const stripeRes = await fetch(STRIPE_API_BASE, {
