@@ -110,7 +110,8 @@ async function guardarIntercambio(conversacionId: string, pregunta: string, resp
     method: "POST",
     headers: { Prefer: "return=minimal" },
     body: JSON.stringify([
-      { conversacion_id: conversacionId, rol: "estudiante", contenido: pregunta },
+      // Las dos filas deben tener las mismas columnas: PostgREST rechaza inserciones mixtas.
+      { conversacion_id: conversacionId, rol: "estudiante", contenido: pregunta, notas_usadas: [] },
       { conversacion_id: conversacionId, rol: "asistente", contenido: respuesta, notas_usadas: notasUsadas },
     ]),
   });
