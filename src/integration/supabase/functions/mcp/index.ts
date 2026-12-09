@@ -116,28 +116,39 @@ async function emailDeSesion(auth: string | null): Promise<string | null> {
   return usuario?.email ?? null;
 }
 
-const horas = (segundos: number) => `${Math.floor(segundos / 3600)} h ${Math.floor((segundos % 3600) / 60)} min`;
+const tamano = (bytes: number) =>
+  bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
-// Descuenta el tiempo de uso; si el RPC falla no se bloquea al estudiante.
-async function consumirUso(auth: string, nombre: string): Promise<string | null> {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/consumir_uso_mcp`, {
+// Registra el uso (para metricas); el MCP ya no se limita por tiempo.
+async function registrarUso(auth: string, nombre: string): Promise<void> {
+  await fetch(`${SUPABASE_URL}/rest/v1/rpc/consumir_uso_mcp`, {
     method: "POST",
     headers: { apikey: ANON_KEY, Authorization: auth, "Content-Type": "application/json" },
     body: JSON.stringify({ p_herramienta: nombre }),
   }).catch(() => null);
+}
+
+// Modelo por almacenamiento: si la memoria esta llena, guardar se bloquea con un mensaje claro.
+// Buscar y listar siguen funcionando. Si el RPC falla no se bloquea al estudiante.
+async function memoriaLlena(auth: string, nombre: string): Promise<string | null> {
+  if (nombre !== "guardar_nota" && nombre !== "ingerir_archivo") return null;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/mi_plan`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, Authorization: auth, "Content-Type": "application/json" },
+    body: "{}",
+  }).catch(() => null);
   if (!res?.ok) return null;
-  const saldo = await res.json().catch(() => null);
-  if (saldo?.permitido !== false || saldo?.motivo !== "sin_horas") return null;
-  return `Se acabaron las ${saldo.horasGratisDiarias} horas gratis de hoy (usaste ${horas(saldo.segundosUsadosHoy)}) y no quedan horas pagadas. ` +
-    "Las horas gratis se renuevan a medianoche (hora de Ecuador). " +
-    `Avisale al estudiante que puede comprar horas en ${WEB_URL}/#precios y ver su tiempo en ${WEB_URL}/#mis-memorias. ` +
-    "Su memoria sigue guardada; no se perdio nada.";
+  const plan = await res.json().catch(() => null);
+  if (!plan || Number(plan.bytesUsados) < Number(plan.bytesLimite)) return null;
+  return `La memoria del estudiante esta llena (${tamano(Number(plan.bytesUsados))} de ${tamano(Number(plan.bytesLimite))}, plan ${plan.plan}). ` +
+    `No se guardo nada nuevo. Avisale que puede ampliar su espacio con Plus o Pro en ${WEB_URL}/#precios. ` +
+    "Todo lo que ya guardo sigue disponible y puedes seguir buscando en su memoria.";
 }
 
 async function llamarHerramienta(auth: string, nombre: string, argumentos: unknown) {
-  const bloqueo = await consumirUso(auth, nombre);
+  const [bloqueo] = await Promise.all([memoriaLlena(auth, nombre), registrarUso(auth, nombre)]);
   if (bloqueo) {
-    return { content: [{ type: "text", text: JSON.stringify({ ok: false, sin_horas: true, mensaje: bloqueo }) }], isError: true };
+    return { content: [{ type: "text", text: JSON.stringify({ ok: false, memoria_llena: true, mensaje: bloqueo }) }], isError: true };
   }
   const res = await fetch(N8N_URL, {
     method: "POST",
