@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import type { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
+import type { AssistantChatUseCase } from '@application/use-cases/AssistantChatUseCase'
 import type { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
+import type { BuildMemoryHierarchyUseCase } from '@application/use-cases/BuildMemoryHierarchyUseCase'
 import type { GetPaymentGatewayStatusUseCase } from '@application/use-cases/GetPaymentGatewayStatusUseCase'
 import type { ResolvePaymentReturnUseCase } from '@application/use-cases/ResolvePaymentReturnUseCase'
 import type { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
 import type { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import type { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
+import type { SaveMemoryNoteUseCase } from '@application/use-cases/SaveMemoryNoteUseCase'
 import type { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
+import type { SynthesizeSpeechUseCase } from '@application/use-cases/SynthesizeSpeechUseCase'
+import type { TranscribeSpeechUseCase } from '@application/use-cases/TranscribeSpeechUseCase'
 import type { ConnectClient } from '@domain/entities/ConnectClient'
 import type { IntegrationGuide } from '@domain/entities/IntegrationGuide'
 import type { ProjectInfo } from '@domain/entities/ProjectInfo'
+import AccountMenu from '@presentation/components/AccountMenu'
 import AudienceLoop from '@presentation/components/AudienceLoop'
 import ConnectSection from '@presentation/components/ConnectSection'
 import CopyField from '@presentation/components/CopyField'
@@ -34,13 +39,17 @@ interface HomePageProps {
   guides: readonly IntegrationGuide[]
   clients: readonly ConnectClient[]
   getStudentMemoryUseCase: GetStudentMemoryUseCase
+  saveMemoryNoteUseCase: SaveMemoryNoteUseCase
   studentSessionUseCase: StudentSessionUseCase
   buildKnowledgeGraphUseCase: BuildKnowledgeGraphUseCase
-  buildContentTreeUseCase: BuildContentTreeUseCase
+  buildMemoryHierarchyUseCase: BuildMemoryHierarchyUseCase
   startPlanCheckoutUseCase: StartPlanCheckoutUseCase
   getPaymentGatewayStatusUseCase: GetPaymentGatewayStatusUseCase
   resolvePaymentReturnUseCase: ResolvePaymentReturnUseCase
   getPlanStatusUseCase: GetPlanStatusUseCase
+  assistantChatUseCase: AssistantChatUseCase
+  synthesizeSpeechUseCase: SynthesizeSpeechUseCase
+  transcribeSpeechUseCase: TranscribeSpeechUseCase
 }
 
 const navTabs = [
@@ -76,13 +85,17 @@ export default function HomePage({
   guides,
   clients,
   getStudentMemoryUseCase,
+  saveMemoryNoteUseCase,
   studentSessionUseCase,
   buildKnowledgeGraphUseCase,
-  buildContentTreeUseCase,
+  buildMemoryHierarchyUseCase,
   startPlanCheckoutUseCase,
   getPaymentGatewayStatusUseCase,
   resolvePaymentReturnUseCase,
   getPlanStatusUseCase,
+  assistantChatUseCase,
+  synthesizeSpeechUseCase,
+  transcribeSpeechUseCase,
 }: HomePageProps) {
   const [activeTab, setActiveTab] = useState<TabId>(() => tabFromHash(resolvePaymentReturnUseCase.hasPendingReturn()))
 
@@ -146,6 +159,7 @@ export default function HomePage({
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <button type="button" className="button button-secondary header-cta" onClick={() => selectTab('mis-memorias')}>Mis Memorias</button>
             <button type="button" className="button button-primary header-cta" onClick={() => selectTab('conectar')}>Conectar mi IA</button>
+            <AccountMenu studentSessionUseCase={studentSessionUseCase} onGoToLogin={() => selectTab('mis-memorias')} />
           </div>
         </div>
       </header>
@@ -221,11 +235,15 @@ export default function HomePage({
 
         <div role="tabpanel" id="panel-mis-memorias" aria-label="Mis Memorias" tabIndex={0} hidden={activeTab !== 'mis-memorias'}>
         <MyMemoriesSection
+          isActive={activeTab === 'mis-memorias'}
           getStudentMemoryUseCase={getStudentMemoryUseCase}
+          saveMemoryNoteUseCase={saveMemoryNoteUseCase}
           studentSessionUseCase={studentSessionUseCase}
           buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
-          buildContentTreeUseCase={buildContentTreeUseCase}
-          getPlanStatusUseCase={getPlanStatusUseCase}
+          buildMemoryHierarchyUseCase={buildMemoryHierarchyUseCase}
+          assistantChatUseCase={assistantChatUseCase}
+          synthesizeSpeechUseCase={synthesizeSpeechUseCase}
+          transcribeSpeechUseCase={transcribeSpeechUseCase}
         />
         </div>
 
@@ -247,6 +265,7 @@ export default function HomePage({
         />
         </div>
       </main>
+      {activeTab !== 'mis-memorias' && (
       <footer className="footer">
         <div className="shell footer-grid">
           <div className="footer-brand">
@@ -284,6 +303,7 @@ export default function HomePage({
           <a href="#inicio" onClick={(event) => { event.preventDefault(); selectTab('inicio') }}>Volver al inicio <span aria-hidden="true">↑</span></a>
         </div>
       </footer>
+      )}
     </>
   )
 }

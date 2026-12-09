@@ -13,3 +13,12 @@ export interface MemoryNote {
   rutaVault: string
   creadoEn: string
 }
+
+export interface CreateMemoryNoteInput {
+  readonly titulo: string
+  readonly contenido: string
+  readonly materia: string
+  readonly tipo: NoteType
+  readonly conceptos: readonly string[]
+  readonly materiaNueva: boolean
+}
