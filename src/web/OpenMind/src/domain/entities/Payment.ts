@@ -1,3 +1,5 @@
+import type { PaidPlanId } from '@domain/entities/StoragePlan'
+
 export type PaymentOutcomeStatus = 'success' | 'error'
 
 export type StripeMode = 'test' | 'live' | 'unconfigured'
@@ -17,7 +19,7 @@ export interface PaymentSessionResult {
   sessionId?: string
   amountCents?: number
   currency?: string
-  paidHours?: number
-  totalHours?: number
-  creditedHours?: number
+  plan?: PaidPlanId
+  activatedPlan?: PaidPlanId
+  validUntil?: string
 }

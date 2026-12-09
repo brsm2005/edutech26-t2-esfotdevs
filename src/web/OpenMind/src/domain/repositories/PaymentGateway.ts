@@ -1,10 +1,10 @@
 import type { PaymentConfigStatus, PaymentSessionResult } from '@domain/entities/Payment'
-import type { UsageCheckout } from '@domain/entities/UsagePlan'
+import type { PlanCheckout } from '@domain/entities/StoragePlan'
 
 export interface PaymentGateway {
   getConfigStatus(): PaymentConfigStatus
   hasCheckoutReturn(): boolean
-  startCheckout(checkout: UsageCheckout): Promise<void>
+  startCheckout(checkout: PlanCheckout): Promise<void>
   resolveCheckoutReturn(): Promise<PaymentSessionResult | null>
   clearCheckoutReturn(): void
 }

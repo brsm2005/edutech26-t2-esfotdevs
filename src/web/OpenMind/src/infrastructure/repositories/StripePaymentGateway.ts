@@ -1,5 +1,6 @@
 import type { PaymentConfigStatus, PaymentSessionResult } from '@domain/entities/Payment'
-import type { UsageCheckout } from '@domain/entities/UsagePlan'
+import type { PaidPlanId, PlanCheckout } from '@domain/entities/StoragePlan'
+import { planById } from '@domain/entities/StoragePlan'
 import type { PaymentGateway } from '@domain/repositories/PaymentGateway'
 import { getStripeClientConfig } from '@infrastructure/stripe/stripeConfig'
 
@@ -15,13 +16,15 @@ interface SessionStatusResponse {
   paymentStatus?: string
   amountCents?: number
   currency?: string
-  hours?: number
-  paidHours?: number
-  creditedHours?: number
+  plan?: PaidPlanId
+  activatedPlan?: PaidPlanId
+  validUntil?: string
   error?: string
 }
 
-const PAYMENT_QUERY_PARAMS = ['payment', 'session_id', 'reason', 'hours', 'amount'] as const
+const PAYMENT_QUERY_PARAMS = ['payment', 'session_id', 'reason', 'plan', 'amount'] as const
+
+const isPaidPlan = (value: string | null): value is PaidPlanId => value === 'plus' || value === 'pro'
 
 function parsePositiveInt(value: string | null): number | undefined {
   if (!value) return undefined
@@ -48,7 +51,7 @@ export class StripePaymentGateway implements PaymentGateway {
     return new URLSearchParams(window.location.search).has('payment')
   }
 
-  async startCheckout({ quote, accessToken }: UsageCheckout): Promise<void> {
+  async startCheckout({ plan, accessToken }: PlanCheckout): Promise<void> {
     const config = getStripeClientConfig()
     if (!config.status.configured) {
       throw new Error(
@@ -58,15 +61,15 @@ export class StripePaymentGateway implements PaymentGateway {
 
     const origin = window.location.origin
     const successUrl = `${origin}/?payment=success&session_id={CHECKOUT_SESSION_ID}#precios`
-    const cancelUrl = `${origin}/?payment=error&reason=cancelled&hours=${quote.hours}&amount=${quote.totalCents}#precios`
+    const cancelUrl = `${origin}/?payment=error&reason=cancelled&plan=${plan}&amount=${planById(plan).monthlyPriceUsd * 100}#precios`
 
     let response: Response
     try {
       response = await fetch(config.checkoutEndpoint, {
         method: 'POST',
-        // El servidor toma el correo del token y calcula el monto; no confía en el navegador.
+        // El servidor toma el correo del token y fija el precio del plan; no confía en el navegador.
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ paidHours: quote.paidHours, successUrl, cancelUrl }),
+        body: JSON.stringify({ plan, successUrl, cancelUrl }),
       })
     } catch {
       throw new Error('No se pudo conectar con el servicio de pagos de Stripe. Inténtalo nuevamente.')
@@ -102,7 +105,7 @@ export class StripePaymentGateway implements PaymentGateway {
           : 'Ocurrió un problema al procesar tu pago en Stripe. Puedes intentarlo nuevamente.',
         amountCents: parsePositiveInt(params.get('amount')),
         currency: config.status.currency,
-        totalHours: parsePositiveInt(params.get('hours')),
+        plan: isPaidPlan(params.get('plan')) ? (params.get('plan') as PaidPlanId) : undefined,
       }
     }
 
@@ -149,23 +152,24 @@ export class StripePaymentGateway implements PaymentGateway {
             sessionId: data.sessionId ?? sessionId,
             amountCents: data.amountCents,
             currency: (data.currency ?? config.currency).toUpperCase(),
-            paidHours: data.paidHours,
-            totalHours: data.hours,
+            plan: data.plan,
           }
         }
 
+        const nombre = data.activatedPlan ? planById(data.activatedPlan).name : null
+        const hasta = data.validUntil ? new Date(data.validUntil).toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }) : null
         return {
           status: 'success',
-          title: '¡Pago confirmado con Stripe!',
-          message: data.creditedHours
-            ? `Sumamos ${data.creditedHours} ${data.creditedHours === 1 ? 'hora' : 'horas'} a tu cuenta. Tus IAs ya pueden seguir usando OpenMind.`
-            : 'Stripe confirmó el pago, pero aún no pudimos sumar las horas. Escríbenos con el identificador de la sesión.',
+          title: '¡Suscripción confirmada con Stripe!',
+          message: nombre
+            ? `Tu plan ${nombre} ya está activo${hasta ? ` hasta el ${hasta}` : ''}. Tienes más espacio y el asistente sin límite de mensajes.`
+            : 'Stripe confirmó el pago, pero aún no pudimos activar tu plan. Escríbenos con el identificador de la sesión.',
           sessionId: data.sessionId ?? sessionId,
           amountCents: data.amountCents,
           currency: (data.currency ?? config.currency).toUpperCase(),
-          paidHours: data.paidHours,
-          totalHours: data.hours,
-          creditedHours: data.creditedHours,
+          plan: data.plan,
+          activatedPlan: data.activatedPlan,
+          validUntil: data.validUntil,
         }
       } catch {
         return {

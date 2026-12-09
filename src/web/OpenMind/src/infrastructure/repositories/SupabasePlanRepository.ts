@@ -1,34 +1,32 @@
-import type { UsageBalance } from '@domain/entities/UsagePlan'
-import type { UsageRepository } from '@domain/repositories/UsageRepository'
+import type { PlanId, PlanStatus } from '@domain/entities/StoragePlan'
+import type { PlanRepository } from '@domain/repositories/PlanRepository'
 import { supabase } from '@infrastructure/supabase/supabaseClient'
 
-interface MiUso {
-  horasGratisDiarias: number
-  horasCompradas: number
-  segundosUsadosHoy: number
-  segundosGratisRestantes: number
-  segundosPagadosRestantes: number
-  segundosRestantes: number
+interface MiPlan {
+  plan: PlanId
+  bytesUsados: number
+  bytesLimite: number
+  mensajesHoy: number
+  mensajesDia: number | null
+  vigenteHasta: string | null
   renuevaEn: string
-  ultimoUso: string | null
 }
 
-export class SupabaseUsageRepository implements UsageRepository {
-  async getUsageBalance(): Promise<UsageBalance | null> {
-    const { data, error } = await supabase.rpc('mi_uso')
+export class SupabasePlanRepository implements PlanRepository {
+  async getPlanStatus(): Promise<PlanStatus | null> {
+    const { data, error } = await supabase.rpc('mi_plan')
     if (error) throw new Error(error.message)
     if (!data) return null
 
-    const uso = data as MiUso
+    const plan = data as MiPlan
     return {
-      freeHoursPerDay: uso.horasGratisDiarias,
-      purchasedHours: uso.horasCompradas,
-      usedTodaySeconds: uso.segundosUsadosHoy,
-      freeRemainingSeconds: uso.segundosGratisRestantes,
-      paidRemainingSeconds: uso.segundosPagadosRestantes,
-      remainingSeconds: uso.segundosRestantes,
-      renewsAt: uso.renuevaEn,
-      lastUsedAt: uso.ultimoUso,
+      plan: plan.plan,
+      usedBytes: Number(plan.bytesUsados),
+      limitBytes: Number(plan.bytesLimite),
+      chatMessagesToday: plan.mensajesHoy,
+      chatDailyLimit: plan.mensajesDia,
+      validUntil: plan.vigenteHasta,
+      renewsAt: plan.renuevaEn,
     }
   }
 }

@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { BuildContentTreeUseCase } from '@application/use-cases/BuildContentTreeUseCase'
 import { BuildKnowledgeGraphUseCase } from '@application/use-cases/BuildKnowledgeGraphUseCase'
-import { CalculateUsagePriceUseCase } from '@application/use-cases/CalculateUsagePriceUseCase'
 import { GetPaymentGatewayStatusUseCase } from '@application/use-cases/GetPaymentGatewayStatusUseCase'
 import { ResolvePaymentReturnUseCase } from '@application/use-cases/ResolvePaymentReturnUseCase'
-import { StartUsageCheckoutUseCase } from '@application/use-cases/StartUsageCheckoutUseCase'
+import { StartPlanCheckoutUseCase } from '@application/use-cases/StartPlanCheckoutUseCase'
 import { GetConnectClientsUseCase } from '@application/use-cases/GetConnectClientsUseCase'
 import { GetIntegrationGuidesUseCase } from '@application/use-cases/GetIntegrationGuidesUseCase'
 import { GetProjectInfoUseCase } from '@application/use-cases/GetProjectInfoUseCase'
-import { GetUsageBalanceUseCase } from '@application/use-cases/GetUsageBalanceUseCase'
+import { GetPlanStatusUseCase } from '@application/use-cases/GetPlanStatusUseCase'
 import { GetStudentMemoryUseCase } from '@application/use-cases/GetStudentMemoryUseCase'
 import { StudentSessionUseCase } from '@application/use-cases/StudentSessionUseCase'
 import { ThemePreferenceUseCase } from '@application/use-cases/ThemePreferenceUseCase'
@@ -20,7 +19,7 @@ import { StaticProjectRepository } from '@infrastructure/repositories/StaticProj
 import { StripePaymentGateway } from '@infrastructure/repositories/StripePaymentGateway'
 import { SupabaseAuthRepository } from '@infrastructure/repositories/SupabaseAuthRepository'
 import { SupabaseMemoryRepository } from '@infrastructure/repositories/SupabaseMemoryRepository'
-import { SupabaseUsageRepository } from '@infrastructure/repositories/SupabaseUsageRepository'
+import { SupabasePlanRepository } from '@infrastructure/repositories/SupabasePlanRepository'
 import HomePage from '@presentation/pages/HomePage'
 import { ThemeContext } from '@presentation/theme/ThemeContext'
 import './App.css'
@@ -33,12 +32,11 @@ const authRepository = new SupabaseAuthRepository()
 const studentSessionUseCase = new StudentSessionUseCase(authRepository)
 const buildKnowledgeGraphUseCase = new BuildKnowledgeGraphUseCase()
 const buildContentTreeUseCase = new BuildContentTreeUseCase()
-const calculateUsagePriceUseCase = new CalculateUsagePriceUseCase()
 const paymentGateway = new StripePaymentGateway()
-const startUsageCheckoutUseCase = new StartUsageCheckoutUseCase(paymentGateway, authRepository)
+const startPlanCheckoutUseCase = new StartPlanCheckoutUseCase(paymentGateway, authRepository)
 const getPaymentGatewayStatusUseCase = new GetPaymentGatewayStatusUseCase(paymentGateway)
 const resolvePaymentReturnUseCase = new ResolvePaymentReturnUseCase(paymentGateway)
-const getUsageBalanceUseCase = new GetUsageBalanceUseCase(new SupabaseUsageRepository())
+const getPlanStatusUseCase = new GetPlanStatusUseCase(new SupabasePlanRepository())
 
 const themePreferenceUseCase = new ThemePreferenceUseCase(new BrowserThemeRepository())
 
@@ -63,11 +61,10 @@ export default function App() {
       studentSessionUseCase={studentSessionUseCase}
       buildKnowledgeGraphUseCase={buildKnowledgeGraphUseCase}
       buildContentTreeUseCase={buildContentTreeUseCase}
-      calculateUsagePriceUseCase={calculateUsagePriceUseCase}
-      startUsageCheckoutUseCase={startUsageCheckoutUseCase}
+      startPlanCheckoutUseCase={startPlanCheckoutUseCase}
       getPaymentGatewayStatusUseCase={getPaymentGatewayStatusUseCase}
       resolvePaymentReturnUseCase={resolvePaymentReturnUseCase}
-      getUsageBalanceUseCase={getUsageBalanceUseCase}
+      getPlanStatusUseCase={getPlanStatusUseCase}
     />
     </ThemeContext.Provider>
   )
